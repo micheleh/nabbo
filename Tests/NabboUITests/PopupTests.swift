@@ -365,6 +365,31 @@ import Testing
         #expect(m.selected?.hidden == true)
     }
 
+    @Test func selectingAnImageKeepsItsSize() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("a", false)])
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        m.library.add(ClipContent(png: bitmap.representation(using: .png, properties: [:])), source: nil)
+        let image = try #require(m.clips.first { $0.kind == .image }), text = try #require(m.clips.first { $0.kind != .image })
+        // Cached first, so the row is measured with the picture and not its placeholder.
+        #expect(await m.library.thumbnail(of: image) != nil)
+        let host = NSHostingView(rootView: PopupView(model: m).frame(width: 600, height: 400))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func height(selecting id: UUID) async throws -> CGFloat {
+            m.select(id)
+            try await Task.sleep(for: .milliseconds(500))
+            return try #require(m.rows[image.id]).frame.height
+        }
+        let before = try await height(selecting: text.id)
+        #expect(before >= 90)
+        #expect(try await height(selecting: image.id) == before)
+    }
+
     @Test func clickingTheEyeRevealsAndHidesAgain() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("plain", false), ("AKIA" + "EXAMPLEEXAMPLE00", false)])

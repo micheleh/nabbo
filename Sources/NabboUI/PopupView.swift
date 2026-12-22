@@ -217,7 +217,7 @@ struct ClipRow: View {
             Group {
                 if let image {
                     Image(nsImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 5))
-                        .frame(maxWidth: 320, maxHeight: isSelected ? 220 : 90, alignment: .leading)
+                        .frame(maxWidth: 320, maxHeight: 90, alignment: .leading)
                 } else {
                     RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 120, height: 90)
                 }
