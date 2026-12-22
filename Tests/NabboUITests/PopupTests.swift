@@ -427,6 +427,36 @@ import Testing
         #expect(pastes == 1)
     }
 
+    @Test func clickingThePinUnpins() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("P", true), ("Q", true), ("R", true), ("a", false)])
+        var pastes = 0
+        m.paste = { _, _ in pastes += 1 }
+        let panel = PopupPanel(content: PopupView(model: m))
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(500))
+        // The pin of the first row, left of its ⌘1. The list starts below the search field.
+        let row = try #require(m.rows[m.clips[0].id]).frame
+        func click(count: Int = 1) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                panel.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 548, y: panel.frame.height - 48 - row.maxY + 16), modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                                   context: nil, eventNumber: 0, clickCount: count, pressure: 1)!)
+            }
+        }
+        // Double-clicking a row pastes it, but not on the pin.
+        click(); click(count: 2)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(pastes == 0)
+        #expect(m.clips.map(\.pinned) == [true, true, true, false])
+        click()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(m.clips.map(\.text) == ["Q", "R", "P", "a"])
+        #expect(m.clips.map(\.pinned) == [true, true, false, false])
+        #expect(m.selected?.text == "P" && pastes == 0)
+    }
+
     @Test func concealedClipsAreSavedButMasked() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let board = NSPasteboard(name: .init("nabbo-test-\(UUID().uuidString)"))

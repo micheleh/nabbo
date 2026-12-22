@@ -140,6 +140,7 @@ struct ClipRow: View {
     let number: Int?
     @State private var image: NSImage?
     @State private var eye = CGRect.zero
+    @State private var pin = CGRect.zero
 
     private var isSelected: Bool { model.selection == clip.id }
     private var isMasked: Bool { clip.hidden && !model.revealed.contains(clip.id) }
@@ -159,15 +160,9 @@ struct ClipRow: View {
                 }
             VStack(alignment: .leading, spacing: 4) {
                 if isMasked {
-                    // The tags are all there is to tell masked clips apart, so they come first.
-                    Flow {
-                        ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) }
-                        Text("••••••••••••").foregroundStyle(.secondary).accessibilityLabel("Hidden value")
-                    }
-                } else {
-                    value
-                    if !clip.tags.isEmpty { Flow { ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) } } }
-                }
+                    Text("••••••••••••").foregroundStyle(.secondary).accessibilityLabel("Hidden value")
+                } else { value }
+                if !clip.tags.isEmpty { Flow { ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) } } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
@@ -179,7 +174,13 @@ struct ClipRow: View {
                     .buttonStyle(.plain).help(isMasked ? "Reveal (⌘R)" : "Hide again (⌘R)")
                     .accessibilityLabel(isMasked ? "Reveal value" : "Hide value again")
                 }
-                if clip.pinned { Image(systemName: "pin.fill") }
+                if clip.pinned {
+                    Button { model.togglePin(clip) } label: {
+                        Image(systemName: "pin.fill").frame(width: 22, height: 18).contentShape(.rect)
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("row")) } action: { pin = $0 }
+                    .buttonStyle(.plain).help("Unpin (⌘P)").accessibilityLabel("Unpin")
+                }
                 if let source = clip.source { Text(source).lineLimit(1) }
                 if let number { Text("⌘\(number)").monospacedDigit() }
             }
@@ -189,9 +190,10 @@ struct ClipRow: View {
         .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 9))
         .contentShape(.rect)
         .coordinateSpace(.named("row"))
-        // Double-clicking the eye must not paste the secret.
+        // Double-clicking the eye or the pin must not paste the clip.
         .gesture(SpatialTapGesture(count: 2).onEnded { tap in
-            if !(clip.hidden && eye.contains(tap.location)) { model.paste(clip, false) }
+            let onButton = clip.hidden && eye.contains(tap.location) || clip.pinned && pin.contains(tap.location)
+            if !onButton { model.paste(clip, false) }
         })
         .simultaneousGesture(TapGesture().onEnded { model.select(clip.id) })
         .contextMenu {
