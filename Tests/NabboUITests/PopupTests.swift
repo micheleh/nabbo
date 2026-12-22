@@ -108,6 +108,134 @@ import Testing
         #expect(m.visible.symmetricDifference(rows).count <= 2)
     }
 
+    @Test func returnScrollsToAClipOffScreenFirst() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Row heights differ, so the list has to correct its guesses as it scrolls.
+        let m = try model((1...30).map { ("pin \($0)", true) } + (1...60).map { ("clip \($0)" + String(repeating: "\nline", count: $0 % 4), false) })
+        var pasted: [String] = []
+        m.paste = { pasted.append(String($0.text.prefix { $0 != "\n" }) + ($1 ? " plain" : "")) }
+        let panel = PopupPanel(content: PopupView(model: m))
+        panel.orderFront(nil)
+        defer { panel.orderOut(nil) }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+        try await settle()
+        let list = try #require(scrollView(in: panel.contentView!))
+        /// Turns the mouse wheel, which moves the list and leaves the selection.
+        func scroll(to y: CGFloat) async throws {
+            for _ in 0..<60 {
+                let left = y - list.contentView.bounds.minY
+                if abs(left) < 1 { break }
+                let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                                 wheel1: Int32(-min(max(left, -300), 300)), wheel2: 0, wheel3: 0))
+                list.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await settle()
+            #expect(abs(list.contentView.bounds.minY - y) < 50)
+        }
+        func returnKey(_ flags: NSEvent.ModifierFlags = []) -> [String] { pasted = []; press(m, 36, flags); return pasted }
+
+        // On screen: at once.
+        #expect(m.selected?.text.hasPrefix("clip 1") == true)
+        #expect(returnKey() == ["clip 1"])
+        #expect(returnKey(.shift) == ["clip 1 plain"])
+
+        // Off screen, both ways: scroll, then paste.
+        for (y, flags, expected) in [(0, [], "clip 1"), (2000, .shift, "clip 1 plain")] as [(CGFloat, NSEvent.ModifierFlags, String)] {
+            try await scroll(to: y)
+            #expect(m.isOnScreen(m.selection!) == false)
+            #expect(returnKey(flags) == [])
+            try await settle()
+            #expect(m.isOnScreen(m.selection!) == true)
+            #expect(returnKey(flags) == [expected])
+        }
+
+        // The second press pastes even if the list hasn't got there yet.
+        try await scroll(to: 0)
+        #expect(returnKey() == [])
+        #expect(returnKey() == ["clip 1"])
+        try await settle()
+
+        // A clip that arrives meanwhile doesn't hide that the selection is off screen.
+        try await scroll(to: 2000)
+        m.library.add(ClipContent(text: "new"), source: nil)
+        try await settle()
+        #expect(returnKey() == [])
+        try await settle()
+
+        // Straight after a key that scrolls, even from far away.
+        try await scroll(to: 0)
+        press(m, 125)
+        #expect(returnKey() == ["clip 2"])
+        try await settle()
+
+        // Straight after typing a search, and at every moment until the list has settled.
+        try await scroll(to: 0)
+        for query in ["clip", "clip 4", "", "pin 2", ""] {
+            m.query = query
+            let expected = m.selected!.text.prefix { $0 != "\n" }
+            for _ in 0..<60 {
+                #expect(returnKey() == [String(expected)])
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
+
+        // Straight after opening, with a fresh copy, an old clip copied again, or many new ones.
+        for copies in [["fresh"], ["clip 40"], (1...30).map { "more \($0)" }] {
+            m.closed(); panel.orderOut(nil)
+            try await settle()
+            for text in copies { m.library.add(ClipContent(text: text), source: nil) }
+            m.open(); panel.orderFront(nil)
+            for _ in 0..<60 {
+                #expect(returnKey() == [copies.last!])
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
+    }
+
+    @Test func returnNeedsAReadableClip() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("P", true), ("a", false), ("tall", false)])
+        var pasted = 0
+        m.paste = { _, _ in pasted += 1 }
+        let ids = m.clips.map(\.id)
+        m.heading = 23
+        /// The rows are 55, 55 and 600 high. Shows 400 points of the list from `y`.
+        func lay(_ y: CGFloat) {
+            for (i, (top, height)) in [(0, 55), (55, 55), (110, 600)].enumerated() {
+                m.rows[ids[i]] = .init(index: i, count: 3, frame: CGRect(x: 0, y: top, width: 100, height: height))
+            }
+            m.shown = CGRect(x: 0, y: y, width: 100, height: 400)
+        }
+        // Not laid out yet: not known, so it pastes.
+        #expect(m.isOnScreen(ids[1]) == nil)
+        press(m, 36)
+        #expect(pasted == 1)
+        m.laidOut = ids
+        lay(0)
+        #expect(m.isOnScreen(ids[1]) == true)
+        lay(80); #expect(m.isOnScreen(ids[1]) == true)
+        lay(95); #expect(m.isOnScreen(ids[1]) == false)
+        // Only its heading shows at the bottom.
+        lay(-320); #expect(m.isOnScreen(ids[1]) == false)
+        lay(-290); #expect(m.isOnScreen(ids[1]) == true)
+        // Part of a tall clip is enough.
+        lay(300); #expect(m.isOnScreen(ids[2]) == true)
+        lay(680); #expect(m.isOnScreen(ids[2]) == true)
+        lay(700); #expect(m.isOnScreen(ids[2]) == false)
+        // Holding the key down only scrolls.
+        press(m, 36)
+        let held = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: true, keyCode: 36)!
+        #expect(m.handle(held))
+        #expect(pasted == 1)
+        // The other ways to paste don't wait.
+        press(m, 18, .command)
+        #expect(pasted == 2)
+        press(m, 36)
+        #expect(pasted == 3)
+    }
+
     @Test func draggingPastTheEdgeScrolls() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model((1...30).map { ("pin \($0)", true) } + (1...60).map { ("clip \($0)", false) })

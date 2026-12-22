@@ -50,6 +50,7 @@ public struct PopupView: View {
                             if i == 0 || clips[i - 1].pinned != clip.pinned {
                                 Text(clip.pinned ? "Pinned" : "Recent").font(.caption).foregroundStyle(.secondary)
                                     .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.heading = $0 }
                             }
                             ClipRow(model: model, clip: clip, number: i < 9 ? i + 1 : nil)
                         }
@@ -62,6 +63,7 @@ public struct PopupView: View {
                 }
                 .padding(6)
                 .coordinateSpace(.named("rows"))
+                .onGeometryChange(for: [UUID].self) { _ in clips.map(\.id) } action: { model.laidOut = $0 }
                 .background(DragScroll(model: model))
             }
             .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, shown in model.shown = shown }

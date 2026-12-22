@@ -33,7 +33,13 @@ public final class PopupModel {
     nonisolated struct Row: Equatable { var index: Int, count: Int, frame: CGRect }
     @ObservationIgnored var rows: [UUID: Row] = [:]
     /// The part of the list on screen, in the same coordinates as the rows.
-    @ObservationIgnored var shown = CGRect.zero
+    @ObservationIgnored var shown = CGRect.zero { willSet { noteLanding() } }
+    /// The clips as last laid out. Until this matches `clips`, where a row is isn't known.
+    @ObservationIgnored var laidOut: [UUID] = [] { willSet { noteLanding() } }
+    /// The height of the "Pinned" and "Recent" headings, which are part of the row below them.
+    @ObservationIgnored var heading: CGFloat = 0
+    /// Whether the list was asked to scroll and hasn't been seen to get there yet.
+    @ObservationIgnored private var scrolling = false
     @ObservationIgnored private var left: Place?
 
     /// Where the list was when the popup closed. Kept in memory only, so a restart starts fresh.
@@ -93,7 +99,30 @@ public final class PopupModel {
 
     private func scroll(to id: UUID, _ anchor: UnitPoint?) {
         scrollTarget = (id, anchor)
+        scrolling = true
         scroll += 1
+    }
+
+    /// Whether enough of a clip shows to see what it is: about its first line, or as much of a
+    /// tall one. Nil if that isn't known, because the list has changed and isn't laid out yet.
+    func isOnScreen(_ id: UUID) -> Bool? {
+        let clips = clips
+        guard laidOut == clips.map(\.id), let i = clips.firstIndex(where: { $0.id == id }) else { return nil }
+        // Rows on screen are always measured, so one that isn't is off screen.
+        guard let row = frame(i, in: clips) else { return false }
+        let top = row.minY + (i == 0 || clips[i - 1].pinned != clips[i].pinned ? heading : 0)
+        return min(row.maxY, shown.maxY) - max(top, shown.minY) >= 24
+    }
+
+    private func noteLanding() {
+        if scrolling, let scrollTarget, isOnScreen(scrollTarget.id) == true { scrolling = false }
+    }
+
+    /// Pastes the selected clip, or only scrolls to it if it's known to be off screen.
+    private func pasteSelected(plain: Bool) {
+        guard let selected else { return }
+        noteLanding()
+        if !scrolling, isOnScreen(selected.id) == false { scrollToSelection(.center) } else { paste(selected, plain) }
     }
 
     private func scrollToSelection(_ anchor: UnitPoint? = nil) {
@@ -268,8 +297,9 @@ public final class PopupModel {
         case (kVK_UpArrow, []): step(-1)
         case (kVK_PageDown, _): step(8)
         case (kVK_PageUp, _): step(-8)
-        case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): if let selected { paste(selected, false) }
-        case (kVK_Return, .shift), (kVK_ANSI_KeypadEnter, .shift): if let selected { paste(selected, true) }
+        // Holding the key down isn't a second press.
+        case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []): if !event.isARepeat { pasteSelected(plain: false) }
+        case (kVK_Return, .shift), (kVK_ANSI_KeypadEnter, .shift): if !event.isARepeat { pasteSelected(plain: true) }
         case (kVK_Escape, _): if query.isEmpty { close() } else { query = "" }
         case (kVK_ANSI_P, .command): if let selected { togglePin(selected) }
         case (kVK_ANSI_T, .command): if let selected { editTags(selected) }
