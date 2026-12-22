@@ -35,9 +35,9 @@ public enum Secret {
     /// Whether a single word looks generated rather than written. Judged by how often it
     /// switches between capitals, small letters and digits, which names and paths rarely do.
     private static func isRandom(_ token: String) -> Bool {
-        guard token.utf8.count >= 12, token.allSatisfy(\.isASCII),
+        guard token.utf8.count >= 8, token.allSatisfy(\.isASCII),
               !matches(notRandom, token) else { return false }
-        if matches(password, token), switches(token) >= 0.5 { return true }
+        if matches(password, token), !matches(notPassword, token), switches(token) >= 0.35 { return true }
         // Separators split names, UUIDs and slugs into short parts, but rarely a key.
         let longest = token.split { !$0.isLetter && !$0.isNumber }.max { $0.count < $1.count } ?? ""
         return longest.count >= 12 && !longest.allSatisfy(\.isHexDigit)
@@ -47,7 +47,11 @@ public enum Secret {
     /// Links, paths, file names, checksums and addresses.
     private static let notRandom = pattern("://|^[/~.]|^[A-Za-z]:\\\\|\\.[A-Za-z][A-Za-z0-9]{0,4}$|^(?i:sha\\d+[:-]|data:|mailto:)")
     /// All four sorts of character, and none that suggest code.
-    private static let password = pattern("^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!#$%^&*?@])[A-Za-z0-9!#$%^&*?@+=_.-]{12,64}$")
+    private static let password = pattern("^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!#$%^&*?@])[A-Za-z0-9!#$%^&*?@+=_.-]{8,64}$")
+    /// Short text that also mixes all four: colors, addresses, versions and image scales
+    /// (`Logo@2x`), places in files, query strings and number types.
+    private static let notPassword = pattern("^#[0-9A-Fa-f]{3,8}$|^[^@]+@[\\w-]+(?:\\.[\\w-]+)*\\.[A-Za-z]{2,}$|@v?[0-9]+\\.[0-9]|@[1-3]x$"
+        + "|\\.[A-Za-z][A-Za-z0-9]{0,4}[#?]|[?&]\\w+=|(?i:int|float)[0-9]+[?*!&]+$")
 
     /// The share of neighbors of different sorts. A capital before a small letter doesn't
     /// count, since that's how words start.

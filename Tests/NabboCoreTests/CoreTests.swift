@@ -84,6 +84,8 @@ private let fakeKeys = [
     "postgres://user:example@db.example.com/app", "https://example.com/file?id=1&access_token=EXAMPLE0000",
     // Nothing known about these except that they look generated.
     "e4XaM7pLe9Fk2Ab8Qz3T", "API_KEY=e4XaM7pLe9Fk2Ab8Qz3T", "e4XaM7pLe9Fk2Ab8Qz3T/x+E1xAmPl3==", "fAk3#pA5s!w0Rd",
+    // Shorter passwords, and ones with longer runs of one sort.
+    "QX4M#*BTzkRN", "D7$KWPmz@h", "MyFakeKey!x123",
 ]) func likelySecrets(_ text: String) {
     #expect(Secret.isLikely(text))
     #expect(clip(text).hidden)
@@ -103,7 +105,8 @@ private let fakeKeys = [
     "C:\\Users\\me\\file1", "IMG_20240101_123456.jpg", "e4XaM7pLe9Fk2Ab8Qz3T.png",
     "6F9619FF-8B86-D011-B42D-00C04FC964FF", "6f9619ff8b86d011b42d00c04fc964ff",
     "4510b0b", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "#1D9E75", "#1D9E75FF", "0xDEADBEEF12345678", "applicationDidFinishLaunchingWithOptions", "convertUTF8ToBase64String",
+    "README.md#L10", "Page1.html?x=1", "Search1?q=Ab", "React@18.2.0", "Logo@2x", "AppIcon1@2x", "Jo1@Example.online", "CUnsignedInt32*",
+    "Issue#123", "Meeting@10am", "#1D9e75aF", "#1D9E75", "#1D9E75FF", "0xDEADBEEF12345678", "applicationDidFinishLaunchingWithOptions", "convertUTF8ToBase64String",
     "NSPasteboardTypeString2", "kVK_ANSI_KeypadEnter", "com.apple.developer.icloud-container-identifiers", "ubuntu-24-04-lts-x86-64",
     "sk-toggleable__label-arrow-active", "GB29NWBK60161331926819", "+972-50-000-0000", "4111111111111111", "2026-12-22T17:09:00Z",
     "func f(a: Int) {\n    return a + 1;\n}", "The password is on the note", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE me@example",
