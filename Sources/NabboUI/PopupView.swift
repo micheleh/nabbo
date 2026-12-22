@@ -220,9 +220,9 @@ struct ClipRow: View {
                 if let image {
                     Image(nsImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 5))
                         // Large images shrink to fit, small ones keep their size.
-                        .frame(maxWidth: min(image.size.width, 480), maxHeight: min(image.size.height, 135), alignment: .leading)
+                        .frame(maxWidth: min(image.size.width, 480), maxHeight: min(image.size.height, 270), alignment: .leading)
                 } else {
-                    RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 180, height: 135)
+                    RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 360, height: 270)
                 }
             }
             .task(id: clip.id) { image = await model.library.thumbnail(of: clip) }

@@ -408,15 +408,15 @@ import Testing
         let small = try await add(40, 30), retina = try await add(100, 80, scale: 2), large = try await add(600, 600)
         // The first row also holds the heading, so it isn't an image.
         m.library.add(ClipContent(text: "a"), source: nil)
-        let host = NSHostingView(rootView: PopupView(model: m).frame(width: 600, height: 400))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: PopupView(model: m).frame(width: 600, height: 600))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFrontRegardless()
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(500))
         // 14 of each row is padding.
-        for (id, height) in [(small, 30.0), (retina, 40), (large, 135)] {
+        for (id, height) in [(small, 30.0), (retina, 40), (large, 270)] {
             #expect(abs(try #require(m.rows[id]).frame.height - 14 - height) < 0.5)
         }
     }
