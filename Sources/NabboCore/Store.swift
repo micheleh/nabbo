@@ -30,7 +30,9 @@ public struct Store: Sendable {
     /// Throws if a saved history can't be decrypted, so it's never replaced by an empty one.
     public func load() throws -> [Clip] {
         guard Self.hasHistory(in: folder) else { return [] }
-        let clips = try JSONDecoder().decode([Clip].self, from: open(Data(contentsOf: index)))
+        var clips = try JSONDecoder().decode([Clip].self, from: open(Data(contentsOf: index)))
+        // Clips saved before Nabbo looked for secrets, or by a version that knew fewer.
+        for i in clips.indices where !clips[i].hidden && Secret.isLikely(clips[i].text) { clips[i].maskIfUndecided() }
         removePayloads(except: Set(clips.map(\.id)))
         return clips
     }

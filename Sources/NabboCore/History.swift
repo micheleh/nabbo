@@ -21,6 +21,7 @@ public struct History: Equatable, Sendable {
     @discardableResult
     public mutating func add(_ clip: Clip) -> Bool {
         if let i = clips.firstIndex(where: { $0.fingerprint == clip.fingerprint }) {
+            if clip.hidden { clips[i].maskIfUndecided() }
             if !clips[i].pinned {
                 let old = clips.remove(at: i)
                 clips.insert(old, at: pinnedCount)
@@ -53,7 +54,7 @@ public struct History: Equatable, Sendable {
 
     public mutating func setHidden(_ hidden: Bool, id: UUID) {
         guard let i = index(id) else { return }
-        clips[i].hidden = hidden
+        clips[i].setHidden(hidden)
     }
 
     public mutating func delete(_ id: UUID) { clips.removeAll { $0.id == id } }
@@ -87,6 +88,7 @@ public struct History: Equatable, Sendable {
             if let i = places[clip.fingerprint] {
                 all[i].tags = Clip.cleanTags(all[i].tags + clip.tags)
                 all[i].pinned = all[i].pinned || clip.pinned
+                if clip.hidden { all[i].maskIfUndecided() }
                 result.merged += 1
             } else {
                 places[clip.fingerprint] = all.count

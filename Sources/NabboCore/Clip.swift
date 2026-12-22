@@ -12,7 +12,10 @@ public struct Clip: Codable, Identifiable, Equatable, Sendable {
     public var tags: [String]
     public var pinned: Bool
     /// The value is masked in the list until it's revealed.
-    public var hidden: Bool
+    public private(set) var hidden: Bool
+    /// Whether the user hid or showed the value themself. Missing in older histories, where
+    /// a shown clip could be either, so those are checked.
+    private var userDecided: Bool?
     public var source: String?
     /// Identifies equal content, so copying something again doesn't duplicate it.
     public var fingerprint: String
@@ -23,10 +26,21 @@ public struct Clip: Codable, Identifiable, Equatable, Sendable {
         files = content.files
         self.tags = Self.cleanTags(tags)
         self.pinned = pinned
-        hidden = false
+        hidden = content.concealed || Secret.isLikely(text)
         self.source = source
         kind = content.kind
         fingerprint = content.fingerprint
+    }
+
+    /// The user's own choice, which nothing changes later.
+    mutating func setHidden(_ hidden: Bool) {
+        self.hidden = hidden
+        userDecided = true
+    }
+
+    /// Masks the value unless the user decided otherwise.
+    mutating func maskIfUndecided() {
+        if userDecided != true { hidden = true }
     }
 
     /// Trims tags and drops empty and repeated ones, ignoring case.
@@ -44,9 +58,14 @@ public struct ClipContent: Codable, Equatable, Sendable {
     public var rtf: Data?
     public var png: Data?
     public var files: [String]
+    /// The app it was copied from marked it as a secret. Only the clip remembers this.
+    public var concealed = false
 
-    public init(text: String? = nil, html: Data? = nil, rtf: Data? = nil, png: Data? = nil, files: [String] = []) {
-        self.text = text; self.html = html; self.rtf = rtf; self.png = png; self.files = files
+    private enum CodingKeys: CodingKey { case text, html, rtf, png, files }
+
+    public init(text: String? = nil, html: Data? = nil, rtf: Data? = nil, png: Data? = nil, files: [String] = [],
+                concealed: Bool = false) {
+        self.text = text; self.html = html; self.rtf = rtf; self.png = png; self.files = files; self.concealed = concealed
     }
 
     public var isEmpty: Bool { (text ?? "").isEmpty && png == nil && files.isEmpty }

@@ -8,15 +8,16 @@ public enum Snapshot {
         let library = try Library(store: store, limit: History.defaultLimit)
         let samples: [(String, [String], Bool)] = [
             ("https://jenkins.example.com/job/nightly/", ["Jenkins", "Work", "CI"], true),
-            ("example-secret-value", ["Maps key"], true),
+            // Shaped like keys, but plainly made up.
+            ("AIza" + String(repeating: "EXAMPLE", count: 5), ["Maps key", "Work"], true),
             ("https://developer.apple.com/documentation/appkit/nspasteboard", [], false),
             ("let board = NSPasteboard.general\nif board.changeCount > 0 {\n    print(board)\n}", ["Swift", "Nabbo"], false),
+            ("ghp_" + String(repeating: "EXAMPLE00", count: 4), [], false),
             ("#1D9E75", [], false),
             (String(repeating: "Meeting moved to Thursday at 14:00, room 3. Bring the updated roadmap. ", count: 6), [], false),
             ("שלום, הפגישה נדחתה ליום חמישי", ["Work"], false),
         ]
         library.change { h in _ = h.merge(samples.map { Clip(content: ClipContent(text: $0.0), tags: $0.1, pinned: $0.2, source: "Safari") }) }
-        library.change { $0.setHidden(true, id: $0.clips[1].id) }
         let picture = NSImage(size: NSSize(width: 640, height: 300), flipped: false) { rect in
             NSColor.systemTeal.setFill(); rect.fill()
             NSColor.systemOrange.setFill(); NSBezierPath(ovalIn: NSRect(x: 420, y: 130, width: 110, height: 110)).fill()
@@ -29,6 +30,10 @@ public enum Snapshot {
         let popup = PopupView(model: model).frame(width: 600, height: 580)
         try await draw(popup, dark: false, to: folder.appending(path: "popup-light.png"))
         try await draw(popup, dark: true, to: folder.appending(path: "popup-dark.png"))
+        model.select(library.history.clips[1].id)
+        try await draw(popup, dark: false, to: folder.appending(path: "secret-selected.png"))
+        model.toggleReveal(library.history.clips[1])
+        try await draw(popup, dark: false, to: folder.appending(path: "secret-revealed.png"))
         model.editTags(library.history.clips[0])
         try await draw(popup, dark: false, to: folder.appending(path: "tags.png"))
         let settings = SettingsView(library: library, limit: 500, shortcut: .standard, setShortcut: { _ in true }, recording: { _ in })

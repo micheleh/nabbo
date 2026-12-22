@@ -29,14 +29,18 @@ public final class Clipboard {
         library.add(Self.read(board), source: NSWorkspace.shared.frontmostApplication?.localizedName)
     }
 
+    /// Password managers add this type to what they copy. See nspasteboard.org.
+    static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
     static func read(_ board: NSPasteboard) -> ClipContent {
+        let concealed = board.types?.contains(Self.concealed) == true
         let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        if !files.isEmpty { return ClipContent(files: files.map { $0.path(percentEncoded: false) }) }
+        if !files.isEmpty { return ClipContent(files: files.map { $0.path(percentEncoded: false) }, concealed: concealed) }
         let text = board.string(forType: .string)
         // Apps such as Excel add a picture of copied text. The text is what matters.
         let image = (text ?? "").isEmpty ? (board.data(forType: .png) ?? board.data(forType: .tiff)) : nil
         return ClipContent(text: text, html: board.data(forType: .html), rtf: board.data(forType: .rtf),
-                           png: image.flatMap(pngData(from:)))
+                           png: image.flatMap(pngData(from:)), concealed: concealed)
     }
 
     func copy(_ clip: Clip, plain: Bool) {

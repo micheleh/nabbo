@@ -70,6 +70,105 @@ private extension History {
     #expect(h.search("#key").count == 1)
 }
 
+/// Made-up keys: the right shape, with a value that can't be mistaken for a live one.
+private let fakeKeys = [
+    "AKIA" + "EXAMPLEEXAMPLE00", "ghp_" + String(repeating: "EXAMPLE00", count: 4), "github_pat_" + String(repeating: "EXAMPLE_", count: 5),
+    "glpat-" + "EXAMPLE-EXAMPLE-0000", "xoxb-" + "000000000000-EXAMPLE", "sk-" + "example-0000-EXAMPLE-EXAMPLE", "sk_test_" + "EXAMPLEEXAMPLE0000",
+    "AIza" + String(repeating: "EXAMPLE", count: 5), "npm_" + String(repeating: "EXAMPLE00", count: 4), "hf_" + String(repeating: "EXAMPLE", count: 5),
+    "SG." + "EXAMPLEEXAMPLE00." + "EXAMPLEEXAMPLE00", "eyJ" + "EXAMPLEEXAMPLE." + "eyJ" + "EXAMPLEEXAMPLE.EXAMPLE",
+    "https://hooks.slack.com/services/" + "T000/B000/EXAMPLE",
+]
+
+@Test(arguments: fakeKeys + [
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nEXAMPLE\n-----END OPENSSH PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\nEXAMPLE",
+    "postgres://user:example@db.example.com/app", "https://example.com/file?id=1&access_token=EXAMPLE0000",
+    // Nothing known about these except that they look generated.
+    "e4XaM7pLe9Fk2Ab8Qz3T", "API_KEY=e4XaM7pLe9Fk2Ab8Qz3T", "e4XaM7pLe9Fk2Ab8Qz3T/x+E1xAmPl3==", "fAk3#pA5s!w0Rd",
+]) func likelySecrets(_ text: String) {
+    #expect(Secret.isLikely(text))
+    #expect(clip(text).hidden)
+    #expect(Secret.isLikely("  \(text)\n"))
+}
+
+@Test(arguments: fakeKeys) func knownKeysAreFoundInsideOtherText(_ key: String) {
+    #expect(Secret.isLikely("curl -H 'Authorization: Bearer \(key)' https://example.com"))
+    #expect(Secret.isLikely("{\"token\":\"\(key)\"}"))
+}
+
+@Test(arguments: [
+    "", "hello", "Meeting moved to Thursday at 14:00, room 3.", "שלום, הפגישה נדחתה", "antidisestablishmentarianism",
+    "https://example.com/a?b=c", "https://docs.example.com/d/1aB2cD3eF4gH5iJ6kL7mN8oP9/edit?tab=t.0#heading=h.1", "http://localhost:8080/@user",
+    "https://example.com/search?token=", "user@example.com", "git@github.com:example/nabbo.git",
+    "/Users/me/Library/Developer/Xcode/DerivedData/Nabbo-a1b2c3d4e5f6g7h8/Build", "~/Projects/nabbo", "Sources/NabboCore/Clip.swift",
+    "C:\\Users\\me\\file1", "IMG_20240101_123456.jpg", "e4XaM7pLe9Fk2Ab8Qz3T.png",
+    "6F9619FF-8B86-D011-B42D-00C04FC964FF", "6f9619ff8b86d011b42d00c04fc964ff",
+    "4510b0b", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "#1D9E75", "#1D9E75FF", "0xDEADBEEF12345678", "applicationDidFinishLaunchingWithOptions", "convertUTF8ToBase64String",
+    "NSPasteboardTypeString2", "kVK_ANSI_KeypadEnter", "com.apple.developer.icloud-container-identifiers", "ubuntu-24-04-lts-x86-64",
+    "sk-toggleable__label-arrow-active", "GB29NWBK60161331926819", "+972-50-000-0000", "4111111111111111", "2026-12-22T17:09:00Z",
+    "func f(a: Int) {\n    return a + 1;\n}", "The password is on the note", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE me@example",
+    "-----BEGIN PUBLIC KEY-----\nEXAMPLE", "-----BEGIN CERTIFICATE-----\nEXAMPLE",
+]) func ordinaryTextIsNotASecret(_ text: String) {
+    #expect(!Secret.isLikely(text))
+}
+
+@Test func theUsersChoiceToShowOrHideWins() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nabbo-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try Store(folder: folder, key: SymmetricKey(size: .bits256))
+    let key = fakeKeys[0]
+    var h = History(clips: [clip(key), clip("plain")])
+    #expect(h.clips.map(\.hidden) == [true, false])
+    #expect(h.search(key).isEmpty)
+    h.setHidden(false, id: h.id(key))
+    h.setHidden(true, id: h.id("plain"))
+    try store.save(h.clips)
+    h = History(clips: try store.load())
+    h.add(clip(key))
+    h.add(Clip(content: ClipContent(text: key, concealed: true)))
+    h.add(clip("plain"))
+    _ = h.merge([clip(key), clip("plain")])
+    #expect(h.clips.first { $0.text == key }?.hidden == false)
+    #expect(h.clips.first { $0.text == "plain" }?.hidden == true)
+}
+
+@Test func concealedClipsAreMasked() {
+    let concealed = Clip(content: ClipContent(text: "correct horse", concealed: true))
+    #expect(concealed.hidden)
+    // Also when the same text was copied from somewhere else first, or is imported.
+    var h = History(clips: [clip("correct horse")])
+    #expect(h.add(concealed) == false)
+    #expect(h.clips[0].hidden)
+    h = History(clips: [clip("correct horse")])
+    #expect(h.merge([concealed]).merged == 1)
+    #expect(h.clips[0].hidden)
+}
+
+/// What the first version of Nabbo saved, before it knew who hid a clip.
+@Test func olderHistoriesOpenAndAreChecked() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nabbo-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func old(_ text: String, hidden: Bool) -> String {
+        """
+        {"id":"\(UUID().uuidString)","kind":"text","text":"\(text)","files":[],"tags":["t"],"pinned":false,\
+        "hidden":\(hidden),"source":"Safari","fingerprint":"\(ClipContent(text: text).fingerprint)"}
+        """
+    }
+    let key = SymmetricKey(size: .bits256)
+    let store = try Store(folder: folder, key: key)
+    let json = "[" + [old("plain", hidden: false), old("mine", hidden: true), old(fakeKeys[0], hidden: false)].joined(separator: ",") + "]"
+    try AES.GCM.seal(Data(json.utf8), using: key).combined!.write(to: folder.appending(path: "index.nabbo"))
+    let clips = try store.load()
+    #expect(clips.map(\.text) == ["plain", "mine", fakeKeys[0]])
+    #expect(clips.map(\.hidden) == [false, true, true])
+    #expect(clips[0].tags == ["t"] && clips[0].source == "Safari")
+
+    // Saved images and rich text too.
+    struct OldContent: Encodable { var text = "hi", html = Data("<b>hi</b>".utf8), files: [String] = [] }
+    let content = try PropertyListDecoder().decode(ClipContent.self, from: PropertyListEncoder().encode(OldContent()))
+    #expect(content == ClipContent(text: "hi", html: Data("<b>hi</b>".utf8)))
+}
+
 @Test func importKeepsOrderTagsAndPinsAndCanRunTwice() {
     let incoming = [clip("1"), clip("P1", tags: ["x", "y"], pinned: true), clip("2"), clip("P2", pinned: true), clip("1", tags: ["z"])]
     var h = History(clips: [clip("mine"), clip("2")])
@@ -93,6 +192,8 @@ private extension History {
     #expect(item.clip.pinned)
     #expect(item.content.html == Data("<b>x</b>".utf8))
     #expect(CopyQImport.Row(formats: ["application/x-copyq-tags": b("x")]).item == nil)
+    #expect(!item.clip.hidden)
+    #expect(try #require(CopyQImport.Row(formats: ["text/plain": b(fakeKeys[0])]).item).clip.hidden)
 }
 
 @Test func kinds() {

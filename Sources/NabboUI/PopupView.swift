@@ -106,7 +106,9 @@ public struct PopupView: View {
             } else {
                 hint("↵", "Paste"); hint("⇧↵", "Plain text"); hint("⌘P", model.selected?.pinned == true ? "Unpin" : "Pin")
                 hint("⌘T", "Tags"); hint("⌥↑↓", "Move")
-                if model.selected?.hidden == true { hint("⌘R", "Reveal") } else { hint("⌘H", "Hide value") }
+                if let clip = model.selected, clip.hidden {
+                    hint("⌘R", model.revealed.contains(clip.id) ? "Hide again" : "Reveal"); hint("⌘H", "Stop hiding")
+                } else { hint("⌘H", "Hide value") }
             }
             Spacer(minLength: 0)
         }
@@ -141,8 +143,16 @@ struct ClipRow: View {
                     return item
                 }
             VStack(alignment: .leading, spacing: 4) {
-                if isMasked { Text("••••••••••••").foregroundStyle(.secondary) } else { value }
-                if !clip.tags.isEmpty { Flow { ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) } } }
+                if isMasked {
+                    // The tags are all there is to tell masked clips apart, so they come first.
+                    Flow {
+                        ForEach(clip.tags, id: \.self) { TagLabel(tag: $0, font: .body) }
+                        Text("••••••••••••").foregroundStyle(.secondary).padding(.vertical, 2).accessibilityLabel("Hidden value")
+                    }
+                } else {
+                    value
+                    if !clip.tags.isEmpty { Flow { ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) } } }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
@@ -220,6 +230,7 @@ private struct Reorder: DropDelegate {
 
 struct TagLabel: View {
     let tag: String
+    var font = Font.caption
     var remove: (() -> Void)?
 
     var body: some View {
@@ -230,7 +241,7 @@ struct TagLabel: View {
                     .buttonStyle(.plain).accessibilityLabel("Remove \(tag)")
             }
         }
-        .font(.caption).padding(.horizontal, 7).padding(.vertical, 2)
+        .font(font).padding(.horizontal, 7).padding(.vertical, 2)
         .foregroundStyle(.purple).background(.purple.opacity(0.14), in: .rect(cornerRadius: 5))
     }
 }

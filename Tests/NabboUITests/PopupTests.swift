@@ -217,6 +217,41 @@ import Testing
         #expect(!m.editingTags)
     }
 
+    @Test func secretsStartMaskedAndKeysChangeThat() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let key = "AKIA" + "EXAMPLEEXAMPLE00"
+        let m = try model([(key, false), ("plain", false)])
+        #expect(m.clips.map(\.hidden) == [true, false])
+        #expect(m.selected?.text == key && m.revealed.isEmpty)
+        // Revealing lasts until the popup closes.
+        press(m, 15, .command)
+        #expect(m.revealed == [m.selection!] && m.selected?.hidden == true)
+        m.closed(); m.open()
+        #expect(m.revealed.isEmpty)
+        // Not hiding it lasts, even when it's copied again as a secret.
+        press(m, 4, .command)
+        #expect(m.selected?.hidden == false)
+        m.library.add(ClipContent(text: key, concealed: true), source: nil)
+        #expect(m.clips.map(\.hidden) == [false, false])
+        press(m, 4, .command)
+        #expect(m.selected?.hidden == true)
+    }
+
+    @Test func concealedClipsAreSavedButMasked() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let board = NSPasteboard(name: .init("nabbo-test-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("correct horse", forType: .string)
+        #expect(!Clipboard.read(board).concealed)
+        board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+        let content = Clipboard.read(board)
+        #expect(content == ClipContent(text: "correct horse", concealed: true))
+        let m = try model([])
+        m.library.add(content, source: nil)
+        #expect(m.clips.map(\.text) == ["correct horse"] && m.clips[0].hidden)
+    }
+
     @Test func permissionNameFollowsMacOS() {
         func name(_ major: Int, _ minor: Int) -> String {
             Clipboard.permissionName(on: .init(majorVersion: major, minorVersion: minor, patchVersion: 0))
