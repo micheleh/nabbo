@@ -161,8 +161,8 @@ struct ClipRow: View {
                 if isMasked {
                     // The tags are all there is to tell masked clips apart, so they come first.
                     Flow {
-                        ForEach(clip.tags, id: \.self) { TagLabel(tag: $0, font: .body) }
-                        Text("••••••••••••").foregroundStyle(.secondary).padding(.vertical, 2).accessibilityLabel("Hidden value")
+                        ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) }
+                        Text("••••••••••••").foregroundStyle(.secondary).accessibilityLabel("Hidden value")
                     }
                 } else {
                     value
@@ -256,7 +256,6 @@ private struct Reorder: DropDelegate {
 
 struct TagLabel: View {
     let tag: String
-    var font = Font.caption
     var remove: (() -> Void)?
 
     var body: some View {
@@ -267,7 +266,7 @@ struct TagLabel: View {
                     .buttonStyle(.plain).accessibilityLabel("Remove \(tag)")
             }
         }
-        .font(font).padding(.horizontal, 7).padding(.vertical, 2)
+        .font(.caption).padding(.horizontal, 7).padding(.vertical, 2)
         .foregroundStyle(.purple).background(.purple.opacity(0.14), in: .rect(cornerRadius: 5))
     }
 }
