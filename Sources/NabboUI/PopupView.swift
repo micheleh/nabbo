@@ -139,6 +139,7 @@ struct ClipRow: View {
     let clip: Clip
     let number: Int?
     @State private var image: NSImage?
+    @State private var eye = CGRect.zero
 
     private var isSelected: Bool { model.selection == clip.id }
     private var isMasked: Bool { clip.hidden && !model.revealed.contains(clip.id) }
@@ -170,7 +171,14 @@ struct ClipRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
-                if clip.hidden { Image(systemName: "eye.slash") }
+                if clip.hidden {
+                    Button { model.toggleReveal(clip) } label: {
+                        Image(systemName: isMasked ? "eye.slash" : "eye").frame(width: 22, height: 18).contentShape(.rect)
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("row")) } action: { eye = $0 }
+                    .buttonStyle(.plain).help(isMasked ? "Reveal (⌘R)" : "Hide again (⌘R)")
+                    .accessibilityLabel(isMasked ? "Reveal value" : "Hide value again")
+                }
                 if clip.pinned { Image(systemName: "pin.fill") }
                 if let source = clip.source { Text(source).lineLimit(1) }
                 if let number { Text("⌘\(number)").monospacedDigit() }
@@ -180,7 +188,11 @@ struct ClipRow: View {
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 9))
         .contentShape(.rect)
-        .onTapGesture(count: 2) { model.paste(clip, false) }
+        .coordinateSpace(.named("row"))
+        // Double-clicking the eye must not paste the secret.
+        .gesture(SpatialTapGesture(count: 2).onEnded { tap in
+            if !(clip.hidden && eye.contains(tap.location)) { model.paste(clip, false) }
+        })
         .simultaneousGesture(TapGesture().onEnded { model.select(clip.id) })
         .contextMenu {
             Button("Paste") { model.paste(clip, false) }

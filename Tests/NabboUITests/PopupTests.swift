@@ -365,6 +365,43 @@ import Testing
         #expect(m.selected?.hidden == true)
     }
 
+    @Test func clickingTheEyeRevealsAndHidesAgain() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("plain", false), ("AKIA" + "EXAMPLEEXAMPLE00", false)])
+        var pastes = 0
+        m.paste = { _, _ in pastes += 1 }
+        let panel = PopupPanel(content: PopupView(model: m))
+        // Clicks on buttons only count in the key window.
+        panel.makeKeyAndOrderFront(nil)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(500))
+        let secret = m.clips[1]
+        #expect(secret.hidden)
+        // The eye is left of the row's ⌘2.
+        func click(x: CGFloat = 548, count: Int = 1) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                panel.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: panel.frame.height - 118), modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                                                   context: nil, eventNumber: 0, clickCount: count, pressure: 1)!)
+            }
+        }
+        click()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(m.revealed == [secret.id] && m.selection == secret.id)
+        // Only until the popup closes: the clip itself stays hidden.
+        #expect(m.clips[1].hidden)
+        click()
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(m.revealed.isEmpty)
+        // Double-clicking a row pastes it, but not on the eye.
+        click(); click(count: 2)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(pastes == 0)
+        click(x: 300); click(x: 300, count: 2)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(pastes == 1)
+    }
+
     @Test func concealedClipsAreSavedButMasked() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let board = NSPasteboard(name: .init("nabbo-test-\(UUID().uuidString)"))

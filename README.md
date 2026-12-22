@@ -10,7 +10,7 @@ Copy it once. Nab it anytime. A native clipboard manager for Mac (macOS 26 or la
 - Keeps 500 clips by default. Pinned and tagged clips don't count and are never removed automatically.
 - The history is encrypted, with its key in your login keychain. Nothing leaves your Mac.
 
-Everything you copy is saved, including passwords. Values that look like secrets start out hidden in the list: anything a password manager marks as concealed, known kinds of API keys and tokens, private keys, links with a password or token in them, and single words that look randomly generated. This is a guess, so it misses some, such as ordinary-looking passwords. ⌘R reveals a value until the popup closes. ⌘H hides or shows one for good, and Nabbo never overrides that.
+Everything you copy is saved, including passwords. Values that look like secrets start out hidden in the list: anything a password manager marks as concealed, known kinds of API keys and tokens, private keys, links with a password or token in them, and single words that look randomly generated. This is a guess, so it misses some, such as ordinary-looking passwords. ⌘R, or clicking the eye icon, reveals a value until the popup closes. ⌘H hides or shows one for good, and Nabbo never overrides that.
 
 | Key | Action |
 |---|---|
