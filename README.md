@@ -17,7 +17,9 @@ Everything you copy is saved, including passwords. Values that look like secrets
 | ⌃⌘V | Open Nabbo (change it in Settings) |
 | ↵ / ⇧↵ | Paste / paste as plain text |
 | ⌘1–⌘9 | Paste one of the first nine clips |
-| ⌘P, ⌘T, ⌘⌫ | Pin, edit tags, delete |
+| ⌘P, ⌘T | Pin, edit tags |
+| ⌘⌫ | Delete the clip. With text in the search, it clears the text instead; right-click a clip to delete it |
+| ⌘Z | Restore the last deleted clip, for 5 minutes or until Nabbo quits. If you've changed the search since, it undoes typing first |
 | ⌘H, ⌘R | Hide or stop hiding a value, reveal it until the popup closes |
 
 ## Build

@@ -59,6 +59,42 @@ public struct History: Equatable, Sendable {
 
     public mutating func delete(_ id: UUID) { clips.removeAll { $0.id == id } }
 
+    /// Puts a deleted clip back where it was in `order`, the ids from before it was deleted, or as
+    /// near as the list now allows. If the same content was copied again meanwhile, the two become
+    /// one, as if it had never been deleted. Nothing is trimmed, so undoing can't cost another clip.
+    public mutating func restore(_ clip: Clip, order: [UUID]) {
+        guard index(clip.id) == nil else { return }
+        var clip = clip
+        if let i = clips.firstIndex(where: { $0.fingerprint == clip.fingerprint }) {
+            let copy = clips.remove(at: i)
+            clip.tags = Clip.cleanTags(clip.tags + copy.tags)
+            clip.mergeHidden(from: copy)
+            // Copying moves a recent clip up, but leaves a pinned one in its place.
+            if copy.pinned || !clip.pinned {
+                clip.pinned = copy.pinned
+                clips.insert(clip, at: i)
+                return
+            }
+        }
+        clips.insert(clip, at: place(for: clip, order: order))
+    }
+
+    /// The place in the clip's group that puts the fewest clips on the wrong side of it.
+    private func place(for clip: Clip, order: [UUID]) -> Int {
+        let group = clip.pinned ? 0..<pinnedCount : pinnedCount..<clips.count
+        guard let old = order.firstIndex(of: clip.id) else { return group.lowerBound }
+        let above = Set(order[..<old]), below = Set(order[(old + 1)...])
+        var wrong = clips[group].count { above.contains($0.id) }
+        // With nothing above it before, it goes under any newer clips.
+        let wasFirst = wrong == 0
+        var best = (place: group.lowerBound, wrong: wrong)
+        for i in group {
+            if above.contains(clips[i].id) { wrong -= 1 } else if below.contains(clips[i].id) { wrong += 1 }
+            if wrong < best.wrong || (wasFirst && wrong == best.wrong) { best = (i + 1, wrong) }
+        }
+        return best.place
+    }
+
     /// Moves a clip to another's place. Does nothing across the pinned/recent boundary.
     public mutating func move(_ id: UUID, toPlaceOf target: UUID) {
         guard let from = index(id), let to = index(target), from != to,

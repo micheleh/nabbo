@@ -30,6 +30,17 @@ public enum Snapshot {
         let popup = PopupView(model: model).frame(width: 600, height: 580)
         try await draw(popup, dark: false, to: folder.appending(path: "popup-light.png"))
         try await draw(popup, dark: true, to: folder.appending(path: "popup-dark.png"))
+        try await draw(PopupView(model: model).frame(width: 480, height: 300), dark: false, to: folder.appending(path: "popup-narrow.png"))
+        // Just deleted: by key, then from the context menu during a search.
+        model.delete(library.history.clips[3])
+        try await draw(popup, dark: false, to: folder.appending(path: "deleted-light.png"))
+        try await draw(popup, dark: true, to: folder.appending(path: "deleted-dark.png"))
+        model.query = "work"
+        try await draw(popup, dark: false, to: folder.appending(path: "search.png"))
+        model.delete(model.clips[1])
+        try await draw(popup, dark: false, to: folder.appending(path: "deleted-search.png"))
+        while library.undoDelete() != nil {}
+        model.open()
         model.select(library.history.clips[1].id)
         try await draw(popup, dark: false, to: folder.appending(path: "secret-selected.png"))
         model.toggleReveal(library.history.clips[1])

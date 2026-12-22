@@ -51,6 +51,10 @@ public struct Store: Sendable {
         try PropertyListDecoder().decode(ClipContent.self, from: open(Data(contentsOf: payload(id))))
     }
 
+    public func hasPayload(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: payload(id).path(percentEncoded: false))
+    }
+
     public func deletePayload(_ id: UUID) { try? FileManager.default.removeItem(at: payload(id)) }
 
     private func payload(_ id: UUID) -> URL { payloads.appending(path: id.uuidString) }

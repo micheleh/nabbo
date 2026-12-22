@@ -7,9 +7,23 @@ import Observation
 public final class Library {
     public private(set) var history: History
     public private(set) var saveError: String?
+    /// Deleted clips that can still be restored, oldest first. They're already gone from the saved
+    /// index; only their payload files stay, until the time is up or Nabbo quits.
+    private(set) var deletions: [Deletion] = []
+    @ObservationIgnored var undoTime = Duration.seconds(5 * 60)
     @ObservationIgnored let store: Store
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
+
+    struct Deletion {
+        let id = UUID()
+        var clip: Clip
+        /// The clips from before the deletion, in order.
+        var order: [UUID]
+        /// What the search was when the clip was deleted.
+        var search: String
+        var hasPayload: Bool
+    }
 
     public init(store: Store, limit: Int) throws {
         self.store = store
@@ -20,12 +34,46 @@ public final class Library {
     public func change(_ body: (inout History) -> Void) {
         let before = Set(history.clips.map(\.id))
         body(&history)
-        for id in before.subtracting(history.clips.map(\.id)) { store.deletePayload(id) }
+        let undoable = Set(deletions.map(\.clip.id))
+        for id in before.subtracting(history.clips.map(\.id)) where !undoable.contains(id) { erase(id) }
         pendingSave?.cancel()
         pendingSave = Task {
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { saveNow() }
         }
+    }
+
+    private func erase(_ id: UUID) {
+        store.deletePayload(id)
+        thumbnails.removeObject(forKey: id as NSUUID)
+    }
+
+    /// Deletes a clip, keeping it for `undoTime` so it can be restored.
+    func delete(_ id: UUID, search: String = "") {
+        guard let clip = history.clips.first(where: { $0.id == id }) else { return }
+        let deletion = Deletion(clip: clip, order: history.clips.map(\.id), search: search, hasPayload: store.hasPayload(id))
+        deletions.append(deletion)
+        change { $0.delete(id) }
+        let time = undoTime
+        Task { [weak self] in
+            try? await Task.sleep(for: time)
+            guard let self, let i = deletions.firstIndex(where: { $0.id == deletion.id }) else { return }
+            erase(deletions.remove(at: i).clip.id)
+        }
+    }
+
+    /// Restores the last deleted clip. Returns its id, or nil if there's none or its image or rich text is gone.
+    func undoDelete() -> UUID? {
+        guard let last = deletions.popLast(), !last.hasPayload || store.hasPayload(last.clip.id) else { return nil }
+        change { $0.restore(last.clip, order: last.order) }
+        return last.clip.id
+    }
+
+    /// Saves, and removes deleted clips for good. For quitting.
+    func finish() {
+        for deletion in deletions { erase(deletion.clip.id) }
+        deletions = []
+        saveNow()
     }
 
     public func saveNow() {

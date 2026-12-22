@@ -22,6 +22,9 @@ public final class PopupModel {
         let cancelled = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
         return NSEvent.pressedMouseButtons & 1 == 1 && !cancelled ? NSEvent.mouseLocation : nil
     }
+    /// Set for a few seconds after a deletion.
+    private var justDeleted = false
+    @ObservationIgnored private var hideHint: Task<Void, Never>?
     /// Changes when the list should scroll to the selection.
     private(set) var scroll = 0
     /// The clip to scroll to, and where to put it. No anchor scrolls only as far as needed.
@@ -56,6 +59,7 @@ public final class PopupModel {
         editingTags = false
         newTag = ""
         revealed = []
+        justDeleted = false
         focus = .search
         guard let left, let kept, library.history.clips.contains(where: { $0.id == kept }) else { return selectFirst() }
         // On the newest clip, stay on the newest, so a fresh copy is ready to paste.
@@ -181,7 +185,33 @@ public final class PopupModel {
         if clip.id == selection, let i = clips.firstIndex(where: { $0.id == clip.id }) {
             selection = clips.indices.contains(i + 1) ? clips[i + 1].id : (i > 0 ? clips[i - 1].id : nil)
         }
-        library.change { $0.delete(clip.id) }
+        // Back to the search, where ⌘Z restores the clip.
+        editingTags = false
+        focus = .search
+        library.delete(clip.id, search: query)
+        justDeleted = true
+        hideHint?.cancel()
+        hideHint = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.justDeleted = false }
+        }
+        AccessibilityNotification.Announcement("Clip deleted. Press Command-Z to undo.").post()
+    }
+
+    /// ⌘Z restores the last deleted clip if the search is empty, or hasn't changed since. Otherwise,
+    /// and always while editing tags, it undoes typing.
+    private var undoesDelete: Bool {
+        guard !editingTags, let last = library.deletions.last else { return false }
+        return query.isEmpty || query == last.search
+    }
+
+    var showsUndoHint: Bool { justDeleted && undoesDelete }
+
+    private func undoDelete() {
+        justDeleted = false
+        guard let id = library.undoDelete() else { return }
+        selection = id
+        scrollToSelection()
     }
 
     func editTags(_ clip: Clip) {
@@ -215,9 +245,11 @@ public final class PopupModel {
     func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let code = Int(event.keyCode)
+        let composing = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        if flags == .command, code == kVK_ANSI_Z, !composing, undoesDelete { undoDelete(); return true }
         if flags == .command, let action = Self.editing[code] { return NSApp.sendAction(action, to: nil, from: nil) }
         // Leave keys to an input method that's composing text.
-        if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+        if composing { return false }
 
         if editingTags {
             switch code {
@@ -243,7 +275,11 @@ public final class PopupModel {
         case (kVK_ANSI_T, .command): if let selected { editTags(selected) }
         case (kVK_ANSI_H, .command): if let selected { toggleHidden(selected) }
         case (kVK_ANSI_R, .command): if let selected, selected.hidden { toggleReveal(selected) }
-        case (kVK_Delete, .command): if let selected { delete(selected) }
+        case (kVK_Delete, .command):
+            // With text in the search, this edits it.
+            guard query.isEmpty else { return false }
+            // Holding the keys to clear the search must not go on to delete clips.
+            if !event.isARepeat, let selected { delete(selected) }
         default:
             guard flags == .command, let n = Self.digits.firstIndex(of: code) else { return false }
             let clips = clips

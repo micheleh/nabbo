@@ -76,7 +76,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if !registered { openSettings() }
     }
 
-    public func applicationWillTerminate(_ notification: Notification) { library?.saveNow() }
+    public func applicationWillTerminate(_ notification: Notification) { library?.finish() }
 
     /// Opening the app again, such as from Finder, shows the popup.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }

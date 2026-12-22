@@ -169,6 +169,89 @@ private let fakeKeys = [
     #expect(content == ClipContent(text: "hi", html: Data("<b>hi</b>".utf8)))
 }
 
+@Test func restoringPutsAClipBackInItsPlace() {
+    let start = History(clips: [clip("P", pinned: true), clip("Q", tags: ["x"], pinned: true), clip("a"), clip("b"), clip("c"), clip("d")])
+    let order = start.clips.map(\.id)
+    for deleted in start.clips {
+        var h = start
+        h.delete(deleted.id)
+        h.restore(deleted, order: order)
+        #expect(h == start)
+        h.restore(deleted, order: order)
+        #expect(h == start)
+    }
+    func restored(_ text: String, after change: (inout History) -> Void) -> [String] {
+        var h = start
+        h.delete(h.id(text))
+        change(&h)
+        h.restore(start.clips.first { $0.text == text }!, order: order)
+        return h.texts
+    }
+    // Newer clips stay on top.
+    #expect(restored("a") { $0.add(clip("new")) } == ["P", "Q", "new", "a", "b", "c", "d"])
+    #expect(restored("b") { $0.add(clip("new")) } == ["P", "Q", "new", "a", "b", "c", "d"])
+    // A neighbour that moved away doesn't take it along.
+    #expect(restored("c") { $0.add(clip("b")) } == ["P", "Q", "b", "a", "c", "d"])
+    // Neighbours are gone, or in the other group.
+    #expect(restored("c") { h in h.delete(h.id("b")); h.setPinned(true, id: h.id("d")) } == ["P", "Q", "d", "a", "c"])
+    #expect(restored("P") { h in h.setPinned(false, id: h.id("Q")) } == ["P", "Q", "a", "b", "c", "d"])
+    #expect(restored("b") { h in for c in h.clips { h.delete(c.id) } } == ["b"])
+}
+
+@Test func restoringKeepsTheChoiceToShowOrHide() {
+    let key = fakeKeys[0]
+    /// Deletes a clip, copies it again and restores it, with a choice made before or after that.
+    func restored(_ text: String, before: Bool? = nil, after: Bool? = nil) -> Bool {
+        var h = History(clips: [clip(text)])
+        if let before { h.setHidden(before, id: h.id(text)) }
+        let old = h.clips[0]
+        h.delete(old.id)
+        h.add(clip(text))
+        if let after { h.setHidden(after, id: h.id(text)) }
+        h.restore(old, order: [old.id])
+        let hidden = h.clips[0].hidden
+        // A choice outlasts copying it again as a secret.
+        h.add(Clip(content: ClipContent(text: text, concealed: true)))
+        #expect(h.clips.count == 1 && h.clips[0].hidden == (before == nil && after == nil ? true : hidden))
+        return hidden
+    }
+    #expect(restored(key))
+    #expect(!restored(key, before: false))
+    #expect(!restored(key, after: false))
+    #expect(!restored(key, before: true, after: false))
+    #expect(!restored("plain"))
+    #expect(restored("plain", before: true))
+    #expect(restored("plain", before: false, after: true))
+}
+
+@Test func restoringDoesNotDuplicateOrTrim() {
+    var old = clip("a", tags: ["x"])
+    old.setHidden(true)
+    let start = History(clips: [clip("P", pinned: true), clip("b"), old], limit: 2)
+    let order = start.clips.map(\.id)
+    // Copied again since: one clip, with its old identity and tags, where the copy is.
+    var h = start
+    h.delete(old.id)
+    h.add(clip("a"))
+    h.setTags(["y"], id: h.id("a"))
+    h.restore(old, order: order)
+    #expect(h.texts == ["P", "a", "b"])
+    #expect(h.clips[1].id == old.id && h.clips[1].tags == ["x", "y"] && h.clips[1].hidden)
+    // A pinned clip goes back to its pinned place.
+    h = start
+    h.delete(h.id("P"))
+    h.add(clip("P"))
+    h.restore(start.clips[0], order: order)
+    #expect(h.clips == start.clips)
+    // Over the limit, nothing is dropped to make room.
+    h = History(clips: [clip("1"), clip("2")], limit: 2)
+    let two = h.clips[1], before = h.clips.map(\.id)
+    h.delete(two.id)
+    h.add(clip("3"))
+    h.restore(two, order: before)
+    #expect(h.texts == ["3", "1", "2"])
+}
+
 @Test func importKeepsOrderTagsAndPinsAndCanRunTwice() {
     let incoming = [clip("1"), clip("P1", tags: ["x", "y"], pinned: true), clip("2"), clip("P2", pinned: true), clip("1", tags: ["z"])]
     var h = History(clips: [clip("mine"), clip("2")])

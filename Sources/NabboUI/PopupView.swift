@@ -101,18 +101,30 @@ public struct PopupView: View {
         HStack(spacing: 14) {
             if let error = model.library.saveError {
                 Label("Couldn't save: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            } else if model.showsUndoHint {
+                Text("Clip deleted").foregroundStyle(.secondary); hint("⌘Z", "Undo")
             } else if model.editingTags {
                 hint("↵", "Add"); hint("⌫", "Remove last"); hint("esc", "Done")
             } else {
-                hint("↵", "Paste"); hint("⇧↵", "Plain text"); hint("⌘P", model.selected?.pinned == true ? "Unpin" : "Pin")
-                hint("⌘T", "Tags"); hint("⌥↑↓", "Move")
-                if let clip = model.selected, clip.hidden {
-                    hint("⌘R", model.revealed.contains(clip.id) ? "Hide again" : "Reveal"); hint("⌘H", "Stop hiding")
-                } else { hint("⌘H", "Hide value") }
+                // With text in the search, ⌘⌫ edits it. In a narrow window there's no room.
+                if model.query.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { clipHints; hint("⌘⌫", "Delete") }
+                        HStack(spacing: 14) { clipHints }
+                    }
+                } else { clipHints }
             }
             Spacer(minLength: 0)
         }
         .lineLimit(1).font(.caption).padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var clipHints: some View {
+        hint("↵", "Paste"); hint("⇧↵", "Plain text"); hint("⌘P", model.selected?.pinned == true ? "Unpin" : "Pin")
+        hint("⌘T", "Tags"); hint("⌥↑↓", "Move")
+        if let clip = model.selected, clip.hidden {
+            hint("⌘R", model.revealed.contains(clip.id) ? "Hide again" : "Reveal"); hint("⌘H", "Stop hiding")
+        } else { hint("⌘H", "Hide value") }
     }
 
     private func hint(_ key: String, _ label: String) -> some View {

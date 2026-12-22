@@ -252,6 +252,165 @@ import Testing
         #expect(m.clips.map(\.text) == ["correct horse"] && m.clips[0].hidden)
     }
 
+    private var payloads: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "payloads").path())) ?? []
+    }
+
+    @Test func undoRestoresDeletedClipsInReverseOrder() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("P", true), ("a", false), ("b", false)])
+        m.library.add(ClipContent(png: Data([1, 2])), source: "Test")
+        m.library.add(ClipContent(text: "rich", html: Data("<b>rich</b>".utf8)), source: nil)
+        m.library.change { h in
+            h.setTags(["x", "y"], id: h.clips[1].id); h.setHidden(true, id: h.clips[1].id)
+        }
+        let before = m.clips
+        #expect(payloads.count == 2)
+        m.select(before[1].id)
+        press(m, 51, .command); press(m, 51, .command)
+        m.delete(m.clips[0]) // The pinned one, as from the context menu.
+        #expect(m.clips.map(\.text) == ["a", "b"])
+        #expect(m.showsUndoHint)
+        // The saved index no longer has them, but their payloads wait.
+        m.library.saveNow()
+        #expect(payloads.count == 2)
+        for expected in [before[0], before[2], before[1]] {
+            press(m, 6, .command)
+            #expect(m.selected == expected)
+        }
+        #expect(m.clips == before && !m.showsUndoHint)
+        #expect(m.library.content(of: before[1]).html == Data("<b>rich</b>".utf8))
+        #expect(m.library.content(of: before[2]).png == Data([1, 2]))
+        press(m, 6, .command)
+        #expect(m.clips == before)
+        // Also after closing the popup, but by then without the hint.
+        press(m, 51, .command)
+        m.closed(); m.open()
+        #expect(!m.showsUndoHint)
+        press(m, 6, .command)
+        #expect(m.clips == before)
+    }
+
+    @Test func undoAfterCopyingAgain() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("a", false)])
+        let image = ClipContent(png: Data([1, 2]))
+        m.library.add(image, source: nil)
+        let old = m.clips[0]
+        m.delete(old)
+        m.library.add(image, source: nil)
+        #expect(payloads.count == 2)
+        press(m, 6, .command)
+        #expect(m.clips.map(\.id) == [old.id, m.clips[1].id] && m.clips.count == 2)
+        #expect(payloads == [old.id.uuidString])
+        #expect(m.library.content(of: old) == image)
+        // Both the clip and its copy deleted: still one clip.
+        m.delete(old)
+        m.library.add(image, source: nil)
+        m.delete(m.clips[0])
+        press(m, 6, .command); press(m, 6, .command)
+        #expect(m.clips.count == 2 && m.clips[0].id == old.id)
+        #expect(payloads == [old.id.uuidString])
+    }
+
+    @Test func deletedPayloadsAreRemovedInTheEnd() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try Store(folder: folder, key: SymmetricKey(size: .bits256))
+        let library = try Library(store: store, limit: 500)
+        func addAndDelete(_ byte: UInt8) -> UUID {
+            library.add(ClipContent(png: Data([byte])), source: nil)
+            let id = library.history.clips[0].id
+            library.delete(id)
+            return id
+        }
+        #expect(library.undoTime == .seconds(300))
+        // When the time is up. Restoring and deleting again starts a new wait.
+        library.undoTime = .milliseconds(300)
+        _ = addAndDelete(1)
+        #expect(payloads.count == 1)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(payloads.isEmpty && library.undoDelete() == nil)
+        // On quit.
+        library.undoTime = .seconds(300)
+        _ = addAndDelete(2)
+        library.finish()
+        #expect(payloads.isEmpty && library.undoDelete() == nil)
+        // At the next start, if Nabbo was stopped without quitting.
+        _ = addAndDelete(3)
+        library.saveNow()
+        #expect(payloads.count == 1)
+        #expect(try Library(store: store, limit: 500).history.clips.isEmpty)
+        #expect(payloads.isEmpty)
+        // Which leaves nothing to restore here.
+        #expect(library.undoDelete() == nil && library.history.clips.isEmpty)
+    }
+
+    @Test func undoGoesToTheTextOnceItChanges() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("apple", false), ("apricot", false), ("b", false)])
+        // Deleted during a search: ⌘Z restores, until the search changes.
+        m.query = "ap"
+        m.delete(m.clips[0])
+        m.query = "apr"
+        #expect(!m.showsUndoHint)
+        press(m, 6, .command)
+        #expect(m.library.history.clips.count == 2)
+        m.query = "ap"
+        #expect(m.showsUndoHint)
+        press(m, 6, .command)
+        #expect(m.clips.map(\.text) == ["apple", "apricot"] && m.selected?.text == "apple")
+        // An empty search restores too.
+        m.delete(m.clips[0])
+        m.query = ""
+        press(m, 6, .command)
+        #expect(m.clips.count == 3)
+        // While editing tags, it's always for the text.
+        m.delete(m.clips[0])
+        press(m, 17, .command)
+        press(m, 6, .command)
+        #expect(m.clips.count == 2 && m.editingTags)
+        // Deleting from the menu then goes back to the search, so ⌘Z works.
+        m.delete(m.clips[0])
+        #expect(!m.editingTags && m.showsUndoHint)
+        press(m, 6, .command); press(m, 6, .command)
+        #expect(m.clips.map(\.text) == ["apple", "apricot", "b"])
+    }
+
+    @Test func deleteKeyEditsTheSearch() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("apple", false), ("b", false)])
+        let panel = PopupPanel(content: PopupView(model: m))
+        panel.onKey = { m.handle($0) }
+        panel.orderFront(nil)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        func field(in view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let search: NSTextField = try #require(field(in: panel.contentView!))
+        panel.makeFirstResponder(search)
+        let editor = try #require(panel.firstResponder as? NSTextView)
+        func send(_ code: Int, repeating: Bool = false) {
+            panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                             windowNumber: panel.windowNumber, context: nil, characters: "\u{7f}",
+                                             charactersIgnoringModifiers: "\u{7f}", isARepeat: repeating, keyCode: UInt16(code))!)
+        }
+        editor.insertText("ap", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.query == "ap")
+        send(51)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.query.isEmpty && editor.string.isEmpty && m.clips.count == 2)
+        // Still held down: no clip goes.
+        send(51, repeating: true)
+        #expect(m.clips.count == 2)
+        // Pressed again, on the empty search.
+        send(51)
+        #expect(m.clips.map(\.text) == ["b"])
+        send(6)
+        #expect(m.clips.map(\.text) == ["apple", "b"])
+    }
+
     @Test func permissionNameFollowsMacOS() {
         func name(_ major: Int, _ minor: Int) -> String {
             Clipboard.permissionName(on: .init(majorVersion: major, minorVersion: minor, patchVersion: 0))

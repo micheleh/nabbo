@@ -43,6 +43,11 @@ public struct Clip: Codable, Identifiable, Equatable, Sendable {
         if userDecided != true { hidden = true }
     }
 
+    /// Takes over whether a newer copy of the same content is hidden. The user's latest choice wins.
+    mutating func mergeHidden(from copy: Clip) {
+        if copy.userDecided == true { setHidden(copy.hidden) } else if copy.hidden { maskIfUndecided() }
+    }
+
     /// Trims tags and drops empty and repeated ones, ignoring case.
     public static func cleanTags(_ tags: [String]) -> [String] {
         var seen = Set<String>()
