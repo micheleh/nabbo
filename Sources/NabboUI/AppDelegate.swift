@@ -3,7 +3,38 @@ import NabboCore
 import SwiftUI
 
 final class PopupPanel: NSPanel {
+    static let standardSize = NSSize(width: 600, height: 580)
     var onKey: (NSEvent) -> Bool = { _ in false }
+    private var placed = false
+
+    init(content: some View) {
+        super.init(contentRect: NSRect(origin: .zero, size: Self.standardSize),
+                   styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let host = NSHostingView(rootView: content)
+        // The user sets the size, not the content.
+        host.sizingOptions = []
+        contentView = host
+        contentMinSize = NSSize(width: 480, height: 300)
+    }
+
+    /// Centers the panel in `area` the first time. After that it stays where the user left it,
+    /// until Nabbo quits, unless that place is no longer on a screen.
+    func place(in area: NSRect, screens: [NSRect]) {
+        let reachable = screens.contains { let part = $0.intersection(frame); return part.width >= 100 && part.height >= 100 }
+        if placed, reachable { return }
+        let wanted = placed ? frame.size : Self.standardSize
+        placed = true
+        let size = NSSize(width: min(wanted.width, area.width - 40), height: min(wanted.height, area.height - 40))
+        setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2 + min(40, (area.height - size.height) / 4),
+                        width: size.width, height: size.height), display: true)
+    }
+
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, onKey(event) { return }
@@ -52,40 +83,36 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     private func makePanel() {
         model = PopupModel(library: library)
-        panel = PopupPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 580),
-                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .floating
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: PopupView(model: model))
+        panel = PopupPanel(content: PopupView(model: model))
         panel.delegate = self
         panel.onKey = { [weak self] event in self?.model.handle(event) ?? false }
-        model.close = { [weak self] in self?.panel.orderOut(nil) }
+        model.close = { [weak self] in self?.hide() }
         model.paste = { [weak self] clip, plain in self?.paste(clip, plain: plain) }
     }
 
-    private func toggle() { panel.isVisible ? panel.orderOut(nil) : show() }
+    private func toggle() { panel.isVisible ? hide() : show() }
+
+    private func hide() {
+        guard panel.isVisible else { return }
+        model.closed()
+        panel.orderOut(nil)
+    }
 
     @objc private func show() {
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
-        let size = NSSize(width: min(600, area.width - 40), height: min(580, area.height - 40))
-        panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2 + min(40, (area.height - size.height) / 4),
-                              width: size.width, height: size.height), display: true)
-        model.open()
+        panel.place(in: area, screens: NSScreen.screens.map(\.visibleFrame))
+        if !panel.isVisible { model.open() }
         panel.makeKeyAndOrderFront(nil)
     }
 
     public func windowDidResignKey(_ notification: Notification) {
-        if notification.object as? NSWindow === panel { panel.orderOut(nil) }
+        if notification.object as? NSWindow === panel { hide() }
     }
 
     private func paste(_ clip: Clip, plain: Bool) {
         clipboard.copy(clip, plain: plain)
-        panel.orderOut(nil)
+        hide()
         guard Clipboard.mayPaste else {
             if !UserDefaults.standard.bool(forKey: "askedToPaste") {
                 UserDefaults.standard.set(true, forKey: "askedToPaste")

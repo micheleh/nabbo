@@ -41,8 +41,8 @@ public final class Clipboard {
 
     func copy(_ clip: Clip, plain: Bool) {
         Self.write(library.content(of: clip), to: board, plain: plain)
+        // Not added again, so pasting doesn't move the clip in the list.
         lastChange = board.changeCount
-        library.change { $0.add(clip) }
     }
 
     static func write(_ content: ClipContent, to board: NSPasteboard, plain: Bool) {
@@ -62,10 +62,19 @@ public final class Clipboard {
         board.writeObjects([item])
     }
 
-    static var mayPaste: Bool { AXIsProcessTrusted() }
+    /// Whether macOS lets Nabbo press keys. AXIsProcessTrusted isn't enough: since macOS 27.3
+    /// it's also true when only some apps may be controlled.
+    static var mayPaste: Bool { CGPreflightPostEventAccess() }
 
-    static func askToPaste() {
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+    static func askToPaste() { _ = CGRequestPostEventAccess() }
+
+    /// What Privacy & Security calls the list Nabbo has to be in.
+    static func permissionName(on version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> String {
+        switch (version.majorVersion, version.minorVersion) {
+        case (...26, _): "Accessibility"
+        case (27, ...2): "Device Control and Data Access"
+        default: "System & App Protection Override"
+        }
     }
 
     /// Presses Command-V in the app the user came from.

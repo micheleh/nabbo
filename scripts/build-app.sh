@@ -3,7 +3,7 @@
 #   scripts/build-app.sh
 #   VERSION=1.0.0 SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh
 # Without SIGN_IDENTITY the app is ad-hoc signed, and macOS then treats every new
-# build as a different app: it asks again for Accessibility and keychain access.
+# build as a different app: it asks again for paste and keychain access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${VERSION:-0.1.0}"

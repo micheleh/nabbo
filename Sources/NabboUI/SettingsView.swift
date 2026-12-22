@@ -51,7 +51,7 @@ struct SettingsView: View {
                         Button("Allow…") { Clipboard.askToPaste() }
                     } label: {
                         Text("Paste into other apps")
-                        Text("Needs Accessibility access. Until then, Nabbo copies the clip and you press ⌘V.")
+                        Text("Needs full control of your Mac, in System Settings › Privacy & Security › \(Clipboard.permissionName()). Until then, Nabbo copies the clip and you press ⌘V.")
                     }
                 }
             }

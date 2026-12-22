@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import NabboCore
+import SwiftUI
 import Testing
 @testable import NabboUI
 
@@ -44,6 +45,165 @@ import Testing
         #expect(press(m, 0) == false)
     }
 
+    @Test func reopeningKeepsTheSelection() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("P", true), ("a", false), ("b", false), ("c", false)])
+        func copy(_ text: String) { m.library.add(ClipContent(text: text), source: nil) }
+        // On the newest clip, a fresh copy takes over.
+        m.closed(); copy("new"); m.open()
+        #expect(m.selected?.text == "new")
+        // Anywhere else, the selection stays.
+        press(m, 125); press(m, 125)
+        m.closed(); copy("newer"); m.open()
+        #expect(m.selected?.text == "b")
+        // A search is cleared, but its clip stays selected.
+        m.query = "c"
+        m.closed(); m.open()
+        #expect(m.query.isEmpty && m.selected?.text == "c")
+        // If the clip is gone, start fresh.
+        m.closed(); m.library.change { $0.delete(m.selection!) }; m.open()
+        #expect(m.selected?.text == "newer")
+    }
+
+    private func scrollView(in view: NSView) -> NSScrollView? {
+        (view as? NSScrollView) ?? view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+    }
+
+    @Test func reopeningKeepsTheScrollPosition() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model((1...80).map { ("clip \($0)", false) })
+        let panel = PopupPanel(content: PopupView(model: m))
+        panel.orderFront(nil)
+        defer { panel.orderOut(nil) }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(500)) }
+        try await settle()
+        for _ in 0..<40 { press(m, 125) }
+        try await settle()
+        let list = try #require(scrollView(in: panel.contentView!))
+        let before = list.contentView.bounds.origin.y, rows = m.visible
+        #expect(before > 300)
+        #expect(rows.contains(m.selection!))
+
+        m.closed(); panel.orderOut(nil)
+        try await settle()
+        m.open(); panel.orderFront(nil)
+        try await settle()
+        #expect(abs(list.contentView.bounds.origin.y - before) < 1)
+
+        // Clips copied while it's closed don't push the rows away.
+        m.closed(); panel.orderOut(nil)
+        for i in 1...12 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
+        try await settle()
+        m.open(); panel.orderFront(nil)
+        try await settle()
+        #expect(m.visible.contains(m.selection!))
+        #expect(m.visible.symmetricDifference(rows).count <= 2)
+
+        // And again, from where the last opening scrolled to.
+        m.closed(); panel.orderOut(nil)
+        for i in 13...20 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
+        try await settle()
+        m.open(); panel.orderFront(nil)
+        try await settle()
+        #expect(m.visible.symmetricDifference(rows).count <= 2)
+    }
+
+    @Test func draggingPastTheEdgeScrolls() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model((1...30).map { ("pin \($0)", true) } + (1...60).map { ("clip \($0)", false) })
+        let panel = PopupPanel(content: PopupView(model: m))
+        panel.orderFront(nil)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(500))
+        let list = try #require(scrollView(in: panel.contentView!))
+        let area = panel.convertToScreen(list.convert(list.bounds, to: nil))
+        func offset() -> CGFloat { list.contentView.bounds.minY }
+        func text(_ i: Int) -> String { m.clips[i].text }
+        /// Picks the clip up where it is, then holds the pointer still at `y` on the screen.
+        func drag(_ name: String, to y: CGFloat, until done: () -> Bool) async throws {
+            let id = try #require(m.clips.first { $0.text == name }?.id)
+            let row = try #require(m.rows[id]?.frame)
+            var mouse: NSPoint? = NSPoint(x: area.midX, y: area.maxY - (row.midY - m.shown.minY))
+            m.pointer = { mouse }
+            m.dragging = id
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(m.clips.first { $0.id == id }?.text == name)
+            // Across a few rows first, which animates them.
+            let from = mouse!.y
+            for step in 1...8 {
+                mouse?.y = from + (y - from) * CGFloat(step) / 8
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+            // It must stay put once there.
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(done())
+            mouse = nil
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(m.dragging == nil)
+        }
+
+        #expect(offset() > 300)
+        // The last pinned clip, to the top, with the pointer over the search field.
+        try await drag("pin 30", to: area.maxY + 20) { text(0) == "pin 30" && offset() < 10 }
+        #expect(m.clips.dropFirst().prefix(29).map(\.text) == (1...29).map { "pin \($0)" })
+        // Back down, just inside the edge. It stops at the last pinned place, without running on.
+        try await drag("pin 30", to: area.minY + 5) { text(29) == "pin 30" }
+        let stopped = offset()
+        #expect(stopped > 300 && stopped < 1500)
+        #expect(m.clips.map(\.text) == (1...30).map { "pin \($0)" } + (1...60).map { "clip \($0)" })
+
+        // A recent clip, to the end of the list and back to the first recent place.
+        m.select(m.clips[31].id); press(m, 126)
+        try await Task.sleep(for: .milliseconds(500))
+        try await drag("clip 1", to: area.minY - 60) { text(89) == "clip 1" }
+        try await drag("clip 1", to: area.maxY + 60) { text(30) == "clip 1" }
+        #expect(m.clips.map(\.text) == (1...30).map { "pin \($0)" } + (1...60).map { "clip \($0)" })
+    }
+
+    @Test func draggingOverATallerRowIsStable() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([("small", false), ("tall", false)])
+        let small = m.clips[0].id, tall = m.clips[1].id
+        func lay() {
+            var y: CGFloat = 0
+            for (i, clip) in m.clips.enumerated() {
+                let height: CGFloat = clip.id == tall ? 200 : 30
+                m.rows[clip.id] = .init(index: i, count: 2, frame: CGRect(x: 0, y: y, width: 100, height: height))
+                y += height
+            }
+        }
+        lay(); m.dragging = small
+        m.drag(to: 100); lay()
+        #expect(m.clips[0].id == small)
+        for _ in 0..<3 { m.drag(to: 210); lay(); #expect(m.clips[0].id == tall) }
+        for _ in 0..<3 { m.drag(to: 20); lay(); #expect(m.clips[0].id == small) }
+    }
+
+    @Test func dragScrollSpeed() {
+        func speed(_ y: CGFloat, from start: CGFloat = 250) -> CGFloat { DragScroll.speed(at: y, from: start, height: 500) }
+        #expect(speed(250) == 0)
+        #expect(speed(20) < 0 && speed(-30) < speed(20))
+        #expect(speed(480) > 0 && speed(530) > speed(480))
+        // Picked up at the edge: no scrolling until it moves that way.
+        #expect(speed(480, from: 480) == 0 && speed(470, from: 480) == 0 && speed(490, from: 480) > 0)
+    }
+
+    @Test func panelKeepsItsFrame() {
+        let screen = NSRect(x: 0, y: 0, width: 1400, height: 900), other = NSRect(x: 1400, y: 0, width: 1400, height: 900)
+        let panel = PopupPanel(content: EmptyView())
+        #expect(panel.styleMask.contains(.resizable))
+        panel.place(in: screen, screens: [screen, other])
+        #expect(panel.frame.size == PopupPanel.standardSize)
+        let mine = NSRect(x: 1500, y: 100, width: 700, height: 420)
+        panel.setFrame(mine, display: false)
+        panel.place(in: screen, screens: [screen, other])
+        #expect(panel.frame == mine)
+        // Its screen was unplugged: come back, with the same size.
+        panel.place(in: screen, screens: [screen])
+        #expect(screen.contains(panel.frame) && panel.frame.size == mine.size)
+    }
+
     @Test func tagEditing() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("a", false)])
@@ -55,6 +215,16 @@ import Testing
         press(m, 36); press(m, 51); press(m, 36)
         #expect(m.selected?.tags == ["one", "two"])
         #expect(!m.editingTags)
+    }
+
+    @Test func permissionNameFollowsMacOS() {
+        func name(_ major: Int, _ minor: Int) -> String {
+            Clipboard.permissionName(on: .init(majorVersion: major, minorVersion: minor, patchVersion: 0))
+        }
+        #expect(name(26, 4) == "Accessibility")
+        #expect(name(27, 2) == "Device Control and Data Access")
+        #expect(name(27, 3) == "System & App Protection Override")
+        #expect(name(28, 0) == "System & App Protection Override")
     }
 
     @Test func clipboardRoundTrip() throws {

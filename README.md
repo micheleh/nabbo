@@ -4,6 +4,7 @@ Copy it once. Nab it anytime. A native clipboard manager for Mac (macOS 26 or la
 
 - One searchable list with every value shown inline. Pinned clips stay at the top.
 - Several tags per clip; type `#` to search tags.
+- Resize the window from its edges, and move it by its top or bottom bar. Until Nabbo quits, it opens with the same size, place and spot in the list.
 - Reorder clips by dragging, or with ⌥↑ and ⌥↓.
 - Imports CopyQ clips with their order, tags and pins.
 - Keeps 500 clips by default. Pinned and tagged clips don't count and are never removed automatically.

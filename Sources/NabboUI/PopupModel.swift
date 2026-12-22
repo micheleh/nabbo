@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import NabboCore
 import Observation
+import SwiftUI
 
 /// What the popup shows, and what its keys do.
 @Observable
@@ -16,10 +17,29 @@ public final class PopupModel {
     var focus: Focus = .search
     var revealed: Set<UUID> = []
     var dragging: UUID?
+    /// Where the pointer is on the screen, or nil once the drag is over.
+    @ObservationIgnored var pointer: () -> NSPoint? = {
+        let cancelled = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape))
+        return NSEvent.pressedMouseButtons & 1 == 1 && !cancelled ? NSEvent.mouseLocation : nil
+    }
     /// Changes when the list should scroll to the selection.
     private(set) var scroll = 0
-    /// Opening centers the selection, so clips on both sides show.
-    @ObservationIgnored private(set) var centers = false
+    /// The clip to scroll to, and where to put it. No anchor scrolls only as far as needed.
+    @ObservationIgnored private(set) var scrollTarget: (id: UUID, anchor: UnitPoint?)?
+    /// Where a row was last laid out. Rows that are off screen can be out of date.
+    nonisolated struct Row: Equatable { var index: Int, count: Int, frame: CGRect }
+    @ObservationIgnored var rows: [UUID: Row] = [:]
+    /// The part of the list on screen, in the same coordinates as the rows.
+    @ObservationIgnored var shown = CGRect.zero
+    @ObservationIgnored private var left: Place?
+
+    /// Where the list was when the popup closed. Kept in memory only, so a restart starts fresh.
+    private struct Place {
+        var clips: [UUID]
+        var visible: Set<UUID>
+        var wasNewest: Bool
+        var wasSearching: Bool
+    }
     @ObservationIgnored var paste: (Clip, Bool) -> Void = { _, _ in }
     @ObservationIgnored var close: () -> Void = {}
 
@@ -28,22 +48,60 @@ public final class PopupModel {
     var clips: [Clip] { library.history.search(query) }
     var selected: Clip? { library.history.clips.first { $0.id == selection } }
 
-    /// Starts fresh, on the newest recent clip.
+    /// Starts on the newest recent clip the first time, and after that where the list was left.
+    /// The search always starts empty.
     public func open() {
+        let kept = selection
         query = ""
         editingTags = false
         newTag = ""
         revealed = []
         focus = .search
-        selectFirst()
+        guard let left, let kept, library.history.clips.contains(where: { $0.id == kept }) else { return selectFirst() }
+        // On the newest clip, stay on the newest, so a fresh copy is ready to paste.
+        selection = left.wasNewest ? library.history.newestRecent?.id ?? kept : kept
+        if left.wasSearching { scrollToSelection(.center); return }
+        let now = clips.map(\.id)
+        guard !left.wasNewest, now != left.clips else { return }
+        // Clips copied meanwhile push the rows down, so go back to the row that was on top.
+        let present = Set(now)
+        if let top = left.clips.first(where: { left.visible.contains($0) && present.contains($0) }), top != left.clips.first {
+            scroll(to: top, .top)
+        } else if left.visible.contains(kept) {
+            scrollToSelection()
+        }
+    }
+
+    /// The clips on screen, leaving out rows that only peek in.
+    var visible: Set<UUID> {
+        let clips = clips
+        return Set(clips.enumerated().filter { i, clip in
+            guard let row = rows[clip.id], row.index == i, row.count == clips.count else { return false }
+            return row.frame.maxY > shown.minY + 8 && row.frame.minY < shown.maxY - 8
+        }.map(\.element.id))
+    }
+
+    /// Notes where the list is, for the next time it opens.
+    func closed() {
+        left = Place(clips: clips.map(\.id), visible: visible, wasNewest: selection == library.history.newestRecent?.id,
+                     wasSearching: !query.isEmpty)
+    }
+
+    private func scroll(to id: UUID, _ anchor: UnitPoint?) {
+        scrollTarget = (id, anchor)
+        scroll += 1
+    }
+
+    private func scrollToSelection(_ anchor: UnitPoint? = nil) {
+        if let selection { scroll(to: selection, anchor) }
     }
 
     private func selectFirst() {
         let clips = clips
         selection = (clips.first { !$0.pinned && query.isEmpty } ?? clips.first)?.id
         editingTags = false
-        centers = true
-        scroll += 1
+        // Centered, so clips on both sides show.
+        scrollToSelection(.center)
     }
 
     func select(_ id: UUID) {
@@ -56,19 +114,62 @@ public final class PopupModel {
         let clips = clips
         guard let i = clips.firstIndex(where: { $0.id == selection }) else { return }
         select(clips[min(max(i + offset, 0), clips.count - 1)].id)
-        centers = false
-        scroll += 1
+        scrollToSelection()
     }
 
     private func moveSelection(_ offset: Int) {
         let clips = clips
         guard let i = clips.firstIndex(where: { $0.id == selection }), clips.indices.contains(i + offset) else { return }
         library.change { $0.move(clips[i].id, toPlaceOf: clips[i + offset].id) }
-        centers = false
-        scroll += 1
+        scrollToSelection()
     }
 
-    func togglePin(_ clip: Clip) { library.change { $0.setPinned(!clip.pinned, id: clip.id) }; centers = false; scroll += 1 }
+    private func frame(_ i: Int, in clips: [Clip]) -> CGRect? {
+        guard let row = rows[clips[i].id], row.index == i, row.count == clips.count else { return nil }
+        return row.frame
+    }
+
+    /// Moves the dragged clip to the row at `y`, staying among the pinned or the recent clips.
+    func drag(to y: CGFloat) {
+        let clips = clips
+        guard let from = clips.firstIndex(where: { $0.id == dragging }), let height = rows[clips[from].id]?.frame.height else { return }
+        func distance(_ row: CGRect) -> CGFloat { max(row.minY - y, y - row.maxY, 0) }
+        var nearest: (index: Int, frame: CGRect)?
+        for i in clips.indices {
+            guard let row = frame(i, in: clips) else { continue }
+            if nearest.map({ distance(row) < distance($0.frame) }) ?? true { nearest = (i, row) }
+        }
+        guard let nearest, nearest.index != from else { return }
+        var to = nearest.index
+        if clips[to].pinned != clips[from].pinned {
+            // Over the other group, so go to the end of this one that's closest to it.
+            let group = clips.indices.filter { clips[$0].pinned == clips[from].pinned }
+            to = min(max(to, group[0]), group[group.count - 1])
+        } else if to > from, y < nearest.frame.maxY - height {
+            // Only move if the clip then lands under the pointer. Otherwise it would jump back
+            // and forth over a taller row.
+            to -= 1
+        } else if to < from, y > nearest.frame.minY + height {
+            to += 1
+        }
+        guard to != from else { return }
+        library.change { $0.move(clips[from].id, toPlaceOf: clips[to].id) }
+    }
+
+    /// Whether the dragged clip is as far as it can go, and that place is on screen.
+    func dragIsAtEnd(down: Bool) -> Bool {
+        let clips = clips
+        guard let i = clips.firstIndex(where: { $0.id == dragging }) else { return true }
+        let next = down ? i + 1 : i - 1
+        if clips.indices.contains(next) {
+            if clips[next].pinned == clips[i].pinned { return false }
+            if let row = frame(next, in: clips), down ? row.minY <= shown.maxY : row.maxY >= shown.minY { return true }
+        }
+        guard let row = frame(i, in: clips) else { return false }
+        return down ? row.maxY <= shown.maxY : row.minY >= shown.minY
+    }
+
+    func togglePin(_ clip: Clip) { library.change { $0.setPinned(!clip.pinned, id: clip.id) }; scrollToSelection() }
     func toggleHidden(_ clip: Clip) {
         revealed.remove(clip.id)
         library.change { $0.setHidden(!clip.hidden, id: clip.id) }

@@ -17,15 +17,17 @@ public struct PopupView: View {
                     .textFieldStyle(.plain).font(.title3).focused($focus, equals: .search)
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
+            .contentShape(.rect).gesture(WindowDragGesture())
             Divider()
             if clips.isEmpty { empty } else { list(clips) }
             if model.editingTags, let clip = model.selected { Divider(); tagEditor(clip) }
             Divider()
-            footer
+            footer.contentShape(.rect).gesture(WindowDragGesture())
         }
         .background(.regularMaterial)
         .clipShape(.rect(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator))
+        .onDrop(of: [.data], delegate: Reorder(model: model))
         .onChange(of: model.focus) { focus = model.focus }
         .onAppear { focus = model.focus }
     }
@@ -51,14 +53,20 @@ public struct PopupView: View {
                             }
                             ClipRow(model: model, clip: clip, number: i < 9 ? i + 1 : nil)
                         }
+                        // onScrollTargetVisibilityChange misses some programmatic scrolls, so rows are measured.
+                        .onGeometryChange(for: PopupModel.Row.self) { row in
+                            PopupModel.Row(index: i, count: clips.count, frame: row.frame(in: .named("rows")))
+                        } action: { model.rows[clip.id] = $0 }
                         .id(clip.id)
                     }
                 }
                 .padding(6)
+                .coordinateSpace(.named("rows"))
+                .background(DragScroll(model: model))
             }
+            .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, shown in model.shown = shown }
             .onChange(of: model.scroll, initial: true) {
-                guard let id = model.selection else { return }
-                let anchor: UnitPoint? = model.centers ? .center : nil
+                guard let (id, anchor) = model.scrollTarget else { return }
                 proxy.scrollTo(id, anchor: anchor)
                 // Row heights above aren't known until they're laid out, so settle once more.
                 Task { proxy.scrollTo(id, anchor: anchor) }
@@ -125,7 +133,12 @@ struct ClipRow: View {
                 .contentShape(.rect).help("Drag to reorder")
                 .onDrag {
                     model.dragging = clip.id
-                    return NSItemProvider(object: clip.id.uuidString as NSString)
+                    // Not text, or the search field would take the drop.
+                    let item = NSItemProvider()
+                    item.registerDataRepresentation(forTypeIdentifier: UTType.data.identifier, visibility: .ownProcess) { done in
+                        done(Data(), nil); return nil
+                    }
+                    return item
                 }
             VStack(alignment: .leading, spacing: 4) {
                 if isMasked { Text("••••••••••••").foregroundStyle(.secondary) } else { value }
@@ -145,7 +158,6 @@ struct ClipRow: View {
         .contentShape(.rect)
         .onTapGesture(count: 2) { model.paste(clip, false) }
         .simultaneousGesture(TapGesture().onEnded { model.select(clip.id) })
-        .onDrop(of: [.text], delegate: Reorder(model: model, target: clip.id))
         .contextMenu {
             Button("Paste") { model.paste(clip, false) }
             Button("Paste as Plain Text") { model.paste(clip, true) }
@@ -197,16 +209,12 @@ struct ClipRow: View {
     }
 }
 
+/// Accepts a dragged clip anywhere in the popup. DragScroll has already moved it into place.
 private struct Reorder: DropDelegate {
     let model: PopupModel
-    let target: UUID
 
     func validateDrop(info: DropInfo) -> Bool { model.dragging != nil }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func dropEntered(info: DropInfo) {
-        guard let id = model.dragging, id != target else { return }
-        withAnimation(.snappy) { model.library.change { $0.move(id, toPlaceOf: target) } }
-    }
     func performDrop(info: DropInfo) -> Bool { model.dragging = nil; return true }
 }
 
