@@ -390,6 +390,37 @@ import Testing
         #expect(try await height(selecting: image.id) == before)
     }
 
+    @Test func onlyLargeImagesAreResized() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let m = try model([])
+        var added = Set<UUID>()
+        func add(_ width: Int, _ height: Int, scale: Int = 1) async throws -> UUID {
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            bitmap.size = NSSize(width: width / scale, height: height / scale)
+            m.library.add(ClipContent(png: bitmap.representation(using: .png, properties: [:])), source: nil)
+            let clip = try #require(m.library.history.clips.first { $0.kind == .image && !added.contains($0.id) })
+            added.insert(clip.id)
+            let size = try #require(await m.library.thumbnail(of: clip)).size
+            #expect(abs(size.width - CGFloat(width / scale)) < 0.5 && abs(size.height - CGFloat(height / scale)) < 0.5)
+            return clip.id
+        }
+        let small = try await add(40, 30), retina = try await add(100, 80, scale: 2), large = try await add(600, 600)
+        // The first row also holds the heading, so it isn't an image.
+        m.library.add(ClipContent(text: "a"), source: nil)
+        let host = NSHostingView(rootView: PopupView(model: m).frame(width: 600, height: 400))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        // 14 of each row is padding.
+        for (id, height) in [(small, 30.0), (retina, 40), (large, 135)] {
+            #expect(abs(try #require(m.rows[id]).frame.height - 14 - height) < 0.5)
+        }
+    }
+
     @Test func clickingTheEyeRevealsAndHidesAgain() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("plain", false), ("AKIA" + "EXAMPLEEXAMPLE00", false)])

@@ -96,15 +96,23 @@ public final class Library {
     func thumbnail(of clip: Clip) async -> NSImage? {
         if let image = thumbnails.object(forKey: clip.id as NSUUID) { return image }
         let store = store, id = clip.id
-        let cg = await Task.detached { () -> CGImage? in
+        let loaded = await Task.detached { () -> (CGImage, NSSize)? in
             guard let png = try? store.loadPayload(id).png,
                   let source = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 640,
-            ] as CFDictionary)
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 960,
+            ] as CFDictionary) else { return nil }
+            // The original size in points. Retina screenshots are saved at 144 dpi.
+            let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+            func points(_ pixels: CFString, _ dpi: CFString, or fallback: Int) -> Double {
+                let density = info[dpi] as? Double ?? 72
+                return (info[pixels] as? Double ?? Double(fallback)) * 72 / (density > 0 ? density : 72)
+            }
+            return (cg, NSSize(width: points(kCGImagePropertyPixelWidth, kCGImagePropertyDPIWidth, or: cg.width),
+                               height: points(kCGImagePropertyPixelHeight, kCGImagePropertyDPIHeight, or: cg.height)))
         }.value
-        guard let cg else { return nil }
-        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+        guard let (cg, size) = loaded else { return nil }
+        let image = NSImage(cgImage: cg, size: size)
         thumbnails.setObject(image, forKey: id as NSUUID)
         return image
     }

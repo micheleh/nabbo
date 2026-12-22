@@ -219,9 +219,10 @@ struct ClipRow: View {
             Group {
                 if let image {
                     Image(nsImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 5))
-                        .frame(maxWidth: 320, maxHeight: 90, alignment: .leading)
+                        // Large images shrink to fit, small ones keep their size.
+                        .frame(maxWidth: min(image.size.width, 480), maxHeight: min(image.size.height, 135), alignment: .leading)
                 } else {
-                    RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 120, height: 90)
+                    RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 180, height: 135)
                 }
             }
             .task(id: clip.id) { image = await model.library.thumbnail(of: clip) }
