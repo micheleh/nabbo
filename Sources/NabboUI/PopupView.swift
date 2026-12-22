@@ -1,0 +1,266 @@
+import NabboCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+public struct PopupView: View {
+    @Bindable var model: PopupModel
+    @FocusState private var focus: PopupModel.Focus?
+
+    public init(model: PopupModel) { self.model = model }
+
+    public var body: some View {
+        let clips = model.clips
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search, or type # for tags", text: $model.query)
+                    .textFieldStyle(.plain).font(.title3).focused($focus, equals: .search)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 13)
+            Divider()
+            if clips.isEmpty { empty } else { list(clips) }
+            if model.editingTags, let clip = model.selected { Divider(); tagEditor(clip) }
+            Divider()
+            footer
+        }
+        .background(.regularMaterial)
+        .clipShape(.rect(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator))
+        .onChange(of: model.focus) { focus = model.focus }
+        .onAppear { focus = model.focus }
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label(model.query.isEmpty ? "Copy something to start" : "No matching clips", systemImage: "doc.on.clipboard")
+        } description: {
+            Text(model.query.isEmpty ? "Everything you copy appears here. You can import CopyQ clips in Settings." : "Try another word or tag.")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func list(_ clips: [Clip]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(clips.enumerated()), id: \.element.id) { i, clip in
+                        VStack(alignment: .leading, spacing: 1) {
+                            if i == 0 || clips[i - 1].pinned != clip.pinned {
+                                Text(clip.pinned ? "Pinned" : "Recent").font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+                            }
+                            ClipRow(model: model, clip: clip, number: i < 9 ? i + 1 : nil)
+                        }
+                        .id(clip.id)
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: model.scroll, initial: true) {
+                guard let id = model.selection else { return }
+                let anchor: UnitPoint? = model.centers ? .center : nil
+                proxy.scrollTo(id, anchor: anchor)
+                // Row heights above aren't known until they're laid out, so settle once more.
+                Task { proxy.scrollTo(id, anchor: anchor) }
+            }
+        }
+    }
+
+    private func tagEditor(_ clip: Clip) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !clip.tags.isEmpty {
+                Flow { ForEach(clip.tags, id: \.self) { tag in TagLabel(tag: tag) { model.removeTag(tag) } } }
+            }
+            HStack {
+                TextField("Add a tag", text: $model.newTag).textFieldStyle(.roundedBorder).focused($focus, equals: .tags)
+                    .onChange(of: model.newTag) { if model.newTag.contains(",") { model.addTypedTags() } }
+                Button("Done") { model.finishTags() }
+            }
+            let typed = model.newTag.trimmingCharacters(in: .whitespaces)
+            let known = model.library.history.allTags.filter { tag in
+                !clip.tags.contains(tag) && (typed.isEmpty || tag.localizedCaseInsensitiveContains(typed))
+            }.prefix(6)
+            if !known.isEmpty {
+                Flow { ForEach(known, id: \.self) { tag in
+                    Button(tag) { model.newTag = tag; model.addTypedTags() }.controlSize(.small)
+                } }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            if let error = model.library.saveError {
+                Label("Couldn't save: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            } else if model.editingTags {
+                hint("↵", "Add"); hint("⌫", "Remove last"); hint("esc", "Done")
+            } else {
+                hint("↵", "Paste"); hint("⇧↵", "Plain text"); hint("⌘P", model.selected?.pinned == true ? "Unpin" : "Pin")
+                hint("⌘T", "Tags"); hint("⌥↑↓", "Move")
+                if model.selected?.hidden == true { hint("⌘R", "Reveal") } else { hint("⌘H", "Hide value") }
+            }
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1).font(.caption).padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    private func hint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 4) { Text(key).foregroundStyle(.primary); Text(label).foregroundStyle(.secondary) }.fixedSize()
+    }
+}
+
+struct ClipRow: View {
+    let model: PopupModel
+    let clip: Clip
+    let number: Int?
+    @State private var image: NSImage?
+
+    private var isSelected: Bool { model.selection == clip.id }
+    private var isMasked: Bool { clip.hidden && !model.revealed.contains(clip.id) }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(.tertiary).frame(height: 18)
+                .contentShape(.rect).help("Drag to reorder")
+                .onDrag {
+                    model.dragging = clip.id
+                    return NSItemProvider(object: clip.id.uuidString as NSString)
+                }
+            VStack(alignment: .leading, spacing: 4) {
+                if isMasked { Text("••••••••••••").foregroundStyle(.secondary) } else { value }
+                if !clip.tags.isEmpty { Flow { ForEach(clip.tags, id: \.self) { TagLabel(tag: $0) } } }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                if clip.hidden { Image(systemName: "eye.slash") }
+                if clip.pinned { Image(systemName: "pin.fill") }
+                if let source = clip.source { Text(source).lineLimit(1) }
+                if let number { Text("⌘\(number)").monospacedDigit() }
+            }
+            .font(.caption).foregroundStyle(.secondary).frame(height: 18)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.18)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 9))
+        .contentShape(.rect)
+        .onTapGesture(count: 2) { model.paste(clip, false) }
+        .simultaneousGesture(TapGesture().onEnded { model.select(clip.id) })
+        .onDrop(of: [.text], delegate: Reorder(model: model, target: clip.id))
+        .contextMenu {
+            Button("Paste") { model.paste(clip, false) }
+            Button("Paste as Plain Text") { model.paste(clip, true) }
+            Divider()
+            Button(clip.pinned ? "Unpin" : "Pin") { model.togglePin(clip) }
+            Button("Edit Tags…") { model.editTags(clip) }
+            Button(clip.hidden ? "Stop Hiding Value" : "Hide Value") { model.toggleHidden(clip) }
+            Divider()
+            Button("Delete", role: .destructive) { model.delete(clip) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var value: some View {
+        // Enough to read a long clip when it's selected, without laying out megabytes.
+        let text = String(clip.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(isSelected ? 4000 : 600))
+        let lines = isSelected ? 40 : 3
+        switch clip.kind {
+        case .image:
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 5))
+                        .frame(maxWidth: 320, maxHeight: isSelected ? 220 : 90, alignment: .leading)
+                } else {
+                    RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 120, height: 90)
+                }
+            }
+            .task(id: clip.id) { image = await model.library.thumbnail(of: clip) }
+            .accessibilityLabel("Image")
+        case .color:
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 4).fill(Color(hex: text) ?? .clear).stroke(.separator).frame(width: 44, height: 18)
+                Text(text).font(.callout.monospaced())
+            }
+        case .file:
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(clip.files.prefix(isSelected ? 20 : 3), id: \.self) { path in
+                    Label { Text(URL(filePath: path).lastPathComponent) } icon: {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 16, height: 16)
+                    }
+                }
+                if clip.files.count > 3, !isSelected { Text("and \(clip.files.count - 3) more").foregroundStyle(.secondary) }
+            }
+        case .code: Text(text).font(.callout.monospaced()).lineLimit(lines)
+        case .link: Text(text).foregroundStyle(.link).lineLimit(lines)
+        case .text: Text(text).lineLimit(lines)
+        }
+    }
+}
+
+private struct Reorder: DropDelegate {
+    let model: PopupModel
+    let target: UUID
+
+    func validateDrop(info: DropInfo) -> Bool { model.dragging != nil }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropEntered(info: DropInfo) {
+        guard let id = model.dragging, id != target else { return }
+        withAnimation(.snappy) { model.library.change { $0.move(id, toPlaceOf: target) } }
+    }
+    func performDrop(info: DropInfo) -> Bool { model.dragging = nil; return true }
+}
+
+struct TagLabel: View {
+    let tag: String
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(tag).lineLimit(1)
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                    .buttonStyle(.plain).accessibilityLabel("Remove \(tag)")
+            }
+        }
+        .font(.caption).padding(.horizontal, 7).padding(.vertical, 2)
+        .foregroundStyle(.purple).background(.purple.opacity(0.14), in: .rect(cornerRadius: 5))
+    }
+}
+
+/// Lays its views out in lines, wrapping like text.
+struct Flow: Layout {
+    var spacing: CGFloat = 5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size))
+        }
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
+        return subviews.map { view in
+            var size = view.sizeThatFits(.unspecified)
+            size.width = min(size.width, width)
+            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            defer { x += size.width + spacing; line = max(line, size.height) }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+}
+
+extension Color {
+    init?(hex: String) {
+        var digits = hex.dropFirst().map(String.init)
+        if digits.count == 3 { digits = digits.flatMap { [$0, $0] } }
+        guard digits.count == 6 || digits.count == 8, let v = UInt32(digits.joined(), radix: 16) else { return nil }
+        let rgba = digits.count == 6 ? v << 8 | 0xFF : v
+        self.init(.sRGB, red: Double(rgba >> 24) / 255, green: Double(rgba >> 16 & 0xFF) / 255,
+                  blue: Double(rgba >> 8 & 0xFF) / 255, opacity: Double(rgba & 0xFF) / 255)
+    }
+}

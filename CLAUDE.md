@@ -1,0 +1,2 @@
+- When building with `scripts/build-app.sh`, set `SIGN_IDENTITY`; without it, macOS re-asks for access on each build.
+- `swift run nabbo-check import` prints counts only, never clip contents.

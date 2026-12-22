@@ -1,0 +1,53 @@
+import AppKit
+import NabboCore
+import SwiftUI
+
+/// Draws the popup and settings with made-up clips, for `nabbo-check snapshot`.
+public enum Snapshot {
+    public static func write(to folder: URL, store: Store) async throws {
+        let library = try Library(store: store, limit: History.defaultLimit)
+        let samples: [(String, [String], Bool)] = [
+            ("https://jenkins.example.com/job/nightly/", ["Jenkins", "Work", "CI"], true),
+            ("example-secret-value", ["Maps key"], true),
+            ("https://developer.apple.com/documentation/appkit/nspasteboard", [], false),
+            ("let board = NSPasteboard.general\nif board.changeCount > 0 {\n    print(board)\n}", ["Swift", "Nabbo"], false),
+            ("#1D9E75", [], false),
+            (String(repeating: "Meeting moved to Thursday at 14:00, room 3. Bring the updated roadmap. ", count: 6), [], false),
+            ("שלום, הפגישה נדחתה ליום חמישי", ["Work"], false),
+        ]
+        library.change { h in _ = h.merge(samples.map { Clip(content: ClipContent(text: $0.0), tags: $0.1, pinned: $0.2, source: "Safari") }) }
+        library.change { $0.setHidden(true, id: $0.clips[1].id) }
+        let picture = NSImage(size: NSSize(width: 640, height: 300), flipped: false) { rect in
+            NSColor.systemTeal.setFill(); rect.fill()
+            NSColor.systemOrange.setFill(); NSBezierPath(ovalIn: NSRect(x: 420, y: 130, width: 110, height: 110)).fill()
+            return true
+        }
+        library.add(ClipContent(png: picture.tiffRepresentation.flatMap(pngData(from:))), source: "Screenshot")
+
+        let model = PopupModel(library: library)
+        model.open()
+        let popup = PopupView(model: model).frame(width: 600, height: 580)
+        try await draw(popup, dark: false, to: folder.appending(path: "popup-light.png"))
+        try await draw(popup, dark: true, to: folder.appending(path: "popup-dark.png"))
+        model.editTags(library.history.clips[0])
+        try await draw(popup, dark: false, to: folder.appending(path: "tags.png"))
+        let settings = SettingsView(library: library, limit: 500, shortcut: .standard, setShortcut: { _ in true }, recording: { _ in })
+        try await draw(settings, dark: false, to: folder.appending(path: "settings.png"))
+        // Opening with many pinned clips must land on the newest recent one.
+        library.change { h in _ = h.merge((1...31).map { Clip(content: ClipContent(text: "Pinned clip \($0)"), pinned: true) }) }
+        model.open()
+        try await draw(popup, dark: false, to: folder.appending(path: "many-pinned.png"))
+    }
+
+    private static func draw(_ view: some View, dark: Bool, to url: URL) async throws {
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        try await Task.sleep(for: .milliseconds(700))
+        host.layoutSubtreeIfNeeded()
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: image)
+        try image.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}

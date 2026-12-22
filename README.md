@@ -1,0 +1,27 @@
+# Nabbo
+
+Copy it once. Nab it anytime. A native clipboard manager for Mac (macOS 26 or later).
+
+- One searchable list with every value shown inline. Pinned clips stay at the top.
+- Several tags per clip; type `#` to search tags.
+- Reorder clips by dragging, or with ⌥↑ and ⌥↓.
+- Imports CopyQ clips with their order, tags and pins.
+- Keeps 500 clips by default. Pinned and tagged clips don't count and are never removed automatically.
+- The history is encrypted, with its key in your login keychain. Nothing leaves your Mac.
+
+Everything you copy is saved, including passwords. ⌘H hides a clip's value in the list.
+
+| Key | Action |
+|---|---|
+| ⌃⌘V | Open Nabbo (change it in Settings) |
+| ↵ / ⇧↵ | Paste / paste as plain text |
+| ⌘1–⌘9 | Paste one of the first nine clips |
+| ⌘P, ⌘T, ⌘⌫ | Pin, edit tags, delete |
+| ⌘H, ⌘R | Hide a value, reveal it until the popup closes |
+
+## Build
+
+    scripts/build-app.sh                       # makes dist/Nabbo.app
+    swift test
+    swift run nabbo-check import               # trial CopyQ import, prints counts only
+    swift run nabbo-check snapshot <folder>    # pictures of the UI
