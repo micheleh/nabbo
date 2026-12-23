@@ -332,6 +332,12 @@ import Testing
         #expect(screen.contains(panel.frame) && panel.frame.size == mine.size)
     }
 
+    @Test func staysOpenOnlyForSnagitCapture() {
+        #expect(AppDelegate.isCaptureTool("com.techsmith.snagit.capturehelper2022"))
+        #expect(!AppDelegate.isCaptureTool("com.TechSmith.Snagit2022"))
+        #expect(!AppDelegate.isCaptureTool("com.google.Chrome") && !AppDelegate.isCaptureTool(nil))
+    }
+
     @Test func tagEditing() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("a", false)])

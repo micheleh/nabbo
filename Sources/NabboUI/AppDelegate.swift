@@ -86,6 +86,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel = PopupPanel(content: PopupView(model: model))
         panel.delegate = self
         panel.onKey = { [weak self] event in self?.model.handle(event) ?? false }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appActivated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         model.close = { [weak self] in self?.hide() }
         model.paste = { [weak self] clip, plain in self?.paste(clip, plain: plain) }
     }
@@ -107,7 +108,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     public func windowDidResignKey(_ notification: Notification) {
-        if notification.object as? NSWindow === panel { hide() }
+        guard notification.object as? NSWindow === panel else { return }
+        Task {
+            // The frontmost app can lag slightly behind the loss of focus.
+            try? await Task.sleep(for: .milliseconds(50))
+            if !panel.isKeyWindow { hide(unlessCapturing: NSWorkspace.shared.frontmostApplication) }
+        }
+    }
+
+    /// Ends the stay that `hide(unlessCapturing:)` allows: the popup has no focus left to lose then.
+    @objc private func appActivated(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        guard app != .current, !panel.isKeyWindow else { return }
+        hide(unlessCapturing: app)
+    }
+
+    /// Snagit takes focus before it lists the windows it can capture, so hiding then would
+    /// leave the popup in its picture of the screen but not among the windows to pick.
+    private func hide(unlessCapturing app: NSRunningApplication?) {
+        if !Self.isCaptureTool(app?.bundleIdentifier) { hide() }
+    }
+
+    /// Only Snagit's capture helper, whose identifier ends in its version, and not its editor.
+    static func isCaptureTool(_ bundleID: String?) -> Bool {
+        bundleID?.lowercased().hasPrefix("com.techsmith.snagit.capturehelper") ?? false
     }
 
     private func paste(_ clip: Clip, plain: Bool) {
