@@ -59,7 +59,7 @@ Resize the popup from its edges or drag the top or bottom bar to move it. It rem
 
 ## Build and verify
 
-Use Xcode with Swift 6.2 or later and a macOS 26 or newer SDK. The scripts build for the current Mac’s architecture. Set `SIGN_IDENTITY` to the same signing identity for each build to keep keychain and system permissions stable. Without one the app is ad hoc signed.
+Use Xcode 27 to build for macOS 26 or later. Xcode 26.6 can crash while compiling the settings view. The scripts build for the current Mac’s architecture. Set `SIGN_IDENTITY` to the same signing identity for each build to keep keychain and system permissions stable. Without one the app is ad hoc signed.
 
 ```sh
 swift test
@@ -73,11 +73,11 @@ swift run nabbo-check import           # read-only CopyQ trial, prints counts an
 
 ## Publish a release
 
-Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.2 from the current commit, run
+Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.3 from the current commit, run
 
 ```sh
-git tag v0.2.2
-git push origin v0.2.2
+git tag v0.2.3
+git push origin v0.2.3
 ```
 
 The [release workflow](.github/workflows/release.yml) runs the tests, sets the app version from the tag, then builds and verifies the Apple Silicon disk image. It publishes `Nabbo-arm64.dmg` and its SHA-256 checksum to GitHub Releases. The download button follows the latest release automatically.

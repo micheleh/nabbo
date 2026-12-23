@@ -6,7 +6,7 @@
 # build as a different app: it asks again for paste and keychain access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.2.1}"
+VERSION="${VERSION:-0.2.2}"
 if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Expected VERSION in major.minor.patch form" >&2
     exit 1

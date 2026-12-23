@@ -12,7 +12,8 @@ permissions:
 jobs:
   release:
     if: github.ref_type == 'tag'
-    runs-on: macos-26
+    # Xcode 26.6 crashes during code generation for SettingsView.
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - name: Check release tag
@@ -25,7 +26,9 @@ jobs:
           persist-credentials: false
 
       - name: Test
-        run: swift test
+        run: |
+          xcodebuild -version
+          swift test
 
       - name: Package for Apple Silicon
         run: |
