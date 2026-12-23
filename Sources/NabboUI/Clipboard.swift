@@ -1,20 +1,54 @@
 import AppKit
 import Carbon.HIToolbox
 import NabboCore
+import Observation
 
 /// Watches the clipboard, and puts clips back on it.
+@Observable
 public final class Clipboard {
-    private let board = NSPasteboard.general
+    private let board: NSPasteboard
+    private let defaults: UserDefaults
+    private(set) var paused: Bool
+    var copyOnly: Bool {
+        didSet { defaults.set(copyOnly, forKey: "copyOnly") }
+    }
+    private(set) var denied = false
+    private(set) var pasteAllowed = false
+    var willPaste: Bool { !copyOnly && pasteAllowed }
     private var lastChange: Int
     private var timer: Timer?
     private let library: Library
 
-    public init(library: Library) {
+    public init(library: Library, board: NSPasteboard = .general, defaults: UserDefaults = .standard) {
         self.library = library
+        self.board = board
+        self.defaults = defaults
+        paused = defaults.bool(forKey: "paused")
+        copyOnly = defaults.bool(forKey: "copyOnly")
         lastChange = board.changeCount
     }
 
+    func refreshAccess() {
+        denied = board.accessBehavior == .alwaysDeny
+        pasteAllowed = Self.mayPaste
+    }
+
+    func togglePause() {
+        paused.toggle()
+        defaults.set(paused, forKey: "paused")
+        if paused {
+            timer?.invalidate()
+            timer = nil
+        } else {
+            start()
+        }
+    }
+
     public func start() {
+        refreshAccess()
+        guard !paused, timer == nil else { return }
+        // Never pick up a value copied before launch or during a pause.
+        lastChange = board.changeCount
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
@@ -23,10 +57,17 @@ public final class Clipboard {
         self.timer = timer
     }
 
-    private func check() {
-        guard board.changeCount != lastChange else { return }
-        lastChange = board.changeCount
-        library.add(Self.read(board), source: NSWorkspace.shared.frontmostApplication?.localizedName)
+    func check() {
+        guard !paused, board.changeCount != lastChange else { return }
+        let change = board.changeCount
+        lastChange = change
+        denied = board.accessBehavior == .alwaysDeny
+        guard !denied else { return }
+        let source = NSWorkspace.shared.frontmostApplication?.localizedName
+        let content = Self.read(board)
+        // A system access prompt can run a nested event loop.
+        guard !paused, board.changeCount == change else { return }
+        library.add(content, source: source)
     }
 
     /// Password managers add this type to what they copy. See nspasteboard.org.
@@ -43,17 +84,21 @@ public final class Clipboard {
                            png: image.flatMap(pngData(from:)), concealed: concealed)
     }
 
-    func copy(_ clip: Clip, plain: Bool) {
-        Self.write(library.content(of: clip), to: board, plain: plain)
+    func copy(_ clip: Clip, plain: Bool) -> Bool {
+        var content = library.content(of: clip)
+        guard !content.isEmpty else { return false }
+        content.concealed = clip.hidden
+        let copied = Self.write(content, to: board, plain: plain)
         // Not added again, so pasting doesn't move the clip in the list.
         lastChange = board.changeCount
+        return copied
     }
 
-    static func write(_ content: ClipContent, to board: NSPasteboard, plain: Bool) {
+    @discardableResult
+    static func write(_ content: ClipContent, to board: NSPasteboard, plain: Bool) -> Bool {
         board.clearContents()
         if !content.files.isEmpty, !plain {
-            board.writeObjects(content.files.map { NSURL(fileURLWithPath: $0) })
-            return
+            return board.writeObjects(content.files.map { NSURL(fileURLWithPath: $0) })
         }
         let item = NSPasteboardItem()
         let text = content.files.isEmpty ? content.text : content.files.joined(separator: "\n")
@@ -63,7 +108,8 @@ public final class Clipboard {
             if let rtf = content.rtf { item.setData(rtf, forType: .rtf) }
         }
         if let png = content.png { item.setData(png, forType: .png) }
-        board.writeObjects([item])
+        if content.concealed { item.setData(Data(), forType: concealed) }
+        return board.writeObjects([item])
     }
 
     /// Whether macOS lets Nabbo press keys. AXIsProcessTrusted isn't enough: since macOS 27.3

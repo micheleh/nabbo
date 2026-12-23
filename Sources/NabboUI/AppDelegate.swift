@@ -48,11 +48,43 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var model: PopupModel!
     private var panel: PopupPanel!
     private var settings: NSWindow?
+    private var welcome: NSWindow?
+    private let pauseItem = NSMenuItem(title: "", action: #selector(togglePause), keyEquivalent: "")
+    private var registered = false
     private var statusItem: NSStatusItem!
     private let hotKey = HotKey()
     private var shortcut = Shortcut.load()
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        if Self.needsWelcome(hasHistory: Store.hasHistory(in: Store.defaultFolder), defaults: .standard) {
+            let view = WelcomeView(shortcut: shortcut, start: { [weak self] importAll in
+                self?.start(firstLaunch: true, importAll: importAll)
+            }, quit: { NSApp.terminate(nil) })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Welcome to Nabbo"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.center()
+            welcome = window
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            start(firstLaunch: false, importAll: false)
+        }
+    }
+
+    static func needsWelcome(hasHistory: Bool, defaults: UserDefaults) -> Bool {
+        !hasHistory && !defaults.bool(forKey: "didStart")
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        if let welcome, notification.object as? NSWindow === welcome { NSApp.terminate(nil) }
+    }
+
+    private func start(firstLaunch: Bool, importAll: Bool) {
         do {
             let folder = Store.defaultFolder
             let key = try KeychainKey.load(mayCreate: !Store.hasHistory(in: folder))
@@ -66,14 +98,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             alert.runModal()
             exit(1)
         }
+        UserDefaults.standard.set(true, forKey: "didStart")
+        welcome?.orderOut(nil)
+        welcome = nil
         clipboard = Clipboard(library: library)
         clipboard.start()
         makePanel()
         makeStatusItem()
         hotKey.action = { [weak self] in self?.toggle() }
-        let registered = hotKey.register(shortcut)
+        registered = hotKey.register(shortcut)
         log("started: \(library.history.clips.count) clips, shortcut \(shortcut.display) \(registered ? "ready" : "taken"), may paste \(Clipboard.mayPaste), clipboard access \(NSPasteboard.general.accessBehavior.rawValue)")
-        if !registered { openSettings() }
+        if !registered || importAll { presentSettings(importAll: importAll) }
+        else if firstLaunch { show() }
     }
 
     public func applicationWillTerminate(_ notification: Notification) { library?.finish() }
@@ -82,7 +118,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
 
     private func makePanel() {
-        model = PopupModel(library: library)
+        model = PopupModel(library: library, clipboard: clipboard)
+        model.openSettings = { [weak self] in self?.openSettings() }
+        model.togglePause = { [weak self] in self?.togglePause() }
         panel = PopupPanel(content: PopupView(model: model))
         panel.delegate = self
         panel.onKey = { [weak self] event in self?.model.handle(event) ?? false }
@@ -100,6 +138,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func show() {
+        if let welcome { welcome.makeKeyAndOrderFront(nil); return }
+        guard let panel else { return }
+        clipboard.refreshAccess()
         let mouse = NSEvent.mouseLocation
         let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame ?? .zero
         panel.place(in: area, screens: NSScreen.screens.map(\.visibleFrame))
@@ -135,26 +176,47 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     private func paste(_ clip: Clip, plain: Bool) {
-        clipboard.copy(clip, plain: plain)
-        hide()
-        guard Clipboard.mayPaste else {
-            if !UserDefaults.standard.bool(forKey: "askedToPaste") {
-                UserDefaults.standard.set(true, forKey: "askedToPaste")
-                Clipboard.askToPaste()
-            }
+        guard clipboard.copy(clip, plain: plain) else {
+            model.copyFailed = true
+            NSSound.beep()
             return
         }
+        hide()
+        clipboard.refreshAccess()
+        guard clipboard.willPaste else { return }
+        let target = NSWorkspace.shared.frontmostApplication
+        let change = NSPasteboard.general.changeCount
         Task {
             try? await Task.sleep(for: .milliseconds(80))
+            guard let target, target != .current, target == NSWorkspace.shared.frontmostApplication,
+                  change == NSPasteboard.general.changeCount else { return }
             Clipboard.pressPaste()
         }
     }
 
+    @objc private func togglePause() {
+        clipboard.togglePause()
+        updateStatus()
+    }
+
+    private func updateStatus() {
+        let paused = clipboard.paused
+        pauseItem.title = paused ? "Resume Recording" : "Pause Recording"
+        let label = paused ? "Nabbo — Recording paused" : "Nabbo"
+        statusItem.button?.image = paused
+            ? NSImage(systemSymbolName: "pause.circle", accessibilityDescription: label)
+            : .peek(description: label)
+        statusItem.button?.toolTip = label
+    }
+
     private func makeStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Nabbo")
+        updateStatus()
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Nabbo", action: #selector(show), keyEquivalent: "")
+        menu.addItem(pauseItem)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "About Nabbo", action: #selector(about), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Nabbo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -162,11 +224,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         statusItem.menu = menu
     }
 
-    @objc private func openSettings() {
+    @objc private func about() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func openSettings() { presentSettings(importAll: false) }
+
+    private func presentSettings(importAll: Bool) {
+        hide()
         if settings == nil {
-            let view = SettingsView(library: library, limit: library.history.limit, shortcut: shortcut, setShortcut: { [weak self] new in
+            let view = SettingsView(library: library, clipboard: clipboard, limit: library.history.limit,
+                                    shortcut: shortcut, shortcutTaken: !registered, importOnOpen: importAll,
+                                    togglePause: { [weak self] in self?.togglePause() }, setShortcut: { [weak self] new in
                 guard let self else { return false }
-                guard hotKey.register(new) else { _ = hotKey.register(shortcut); return false }
+                guard hotKey.register(new) else { registered = hotKey.register(shortcut); return false }
+                registered = true
                 shortcut = new
                 new.save()
                 return true

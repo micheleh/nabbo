@@ -6,6 +6,15 @@ import SwiftUI
 public enum Snapshot {
     public static func write(to folder: URL, store: Store) async throws {
         let library = try Library(store: store, limit: History.defaultLimit)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let welcome = WelcomeView(shortcut: .standard, start: { _ in }, quit: {})
+        try await draw(welcome, dark: false, to: folder.appending(path: "welcome.png"))
+        try await draw(welcome, dark: true, to: folder.appending(path: "welcome-dark.png"))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let clipboard = Clipboard(library: library, board: board)
+        let model = PopupModel(library: library, clipboard: clipboard)
+        try await draw(PopupView(model: model).frame(width: 480, height: 300), dark: false, to: folder.appending(path: "empty.png"))
         let samples: [(String, [String], Bool)] = [
             ("https://jenkins.example.com/job/nightly/", ["Jenkins", "Work", "CI"], true),
             // Shaped like keys, but plainly made up.
@@ -25,7 +34,6 @@ public enum Snapshot {
         }
         library.add(ClipContent(png: picture.tiffRepresentation.flatMap(pngData(from:))), source: "Screenshot")
 
-        let model = PopupModel(library: library)
         model.open()
         let popup = PopupView(model: model).frame(width: 600, height: 580)
         try await draw(popup, dark: false, to: folder.appending(path: "popup-light.png"))
@@ -47,7 +55,8 @@ public enum Snapshot {
         try await draw(popup, dark: false, to: folder.appending(path: "secret-revealed.png"))
         model.editTags(library.history.clips[0])
         try await draw(popup, dark: false, to: folder.appending(path: "tags.png"))
-        let settings = SettingsView(library: library, limit: 500, shortcut: .standard, setShortcut: { _ in true }, recording: { _ in })
+        let settings = SettingsView(library: library, clipboard: clipboard, limit: 500, shortcut: .standard,
+                                    shortcutTaken: false, importOnOpen: false, togglePause: {}, setShortcut: { _ in true }, recording: { _ in })
         try await draw(settings, dark: false, to: folder.appending(path: "settings.png"))
         // Opening with many pinned clips must land on the newest recent one.
         library.change { h in _ = h.merge((1...31).map { Clip(content: ClipContent(text: "Pinned clip \($0)"), pinned: true) }) }

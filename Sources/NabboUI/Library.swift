@@ -13,6 +13,7 @@ public final class Library {
     @ObservationIgnored var undoTime = Duration.seconds(5 * 60)
     @ObservationIgnored let store: Store
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var pendingRemoval: Set<UUID> = []
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
 
     struct Deletion {
@@ -35,8 +36,13 @@ public final class Library {
         let before = Set(history.clips.map(\.id))
         body(&history)
         let undoable = Set(deletions.map(\.clip.id))
-        for id in before.subtracting(history.clips.map(\.id)) where !undoable.contains(id) { erase(id) }
+        let removed = before.subtracting(history.clips.map(\.id)).subtracting(undoable)
         pendingSave?.cancel()
+        pendingRemoval.formUnion(removed)
+        if removed.contains(where: store.hasPayload) {
+            saveNow()
+            return
+        }
         pendingSave = Task {
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { saveNow() }
@@ -54,11 +60,12 @@ public final class Library {
         let deletion = Deletion(clip: clip, order: history.clips.map(\.id), search: search, hasPayload: store.hasPayload(id))
         deletions.append(deletion)
         change { $0.delete(id) }
-        let time = undoTime
+        let time = undoTime, token = deletion.id
         Task { [weak self] in
             try? await Task.sleep(for: time)
-            guard let self, let i = deletions.firstIndex(where: { $0.id == deletion.id }) else { return }
-            erase(deletions.remove(at: i).clip.id)
+            guard let self, let i = deletions.firstIndex(where: { $0.id == token }) else { return }
+            pendingRemoval.insert(deletions.remove(at: i).clip.id)
+            saveNow()
         }
     }
 
@@ -71,13 +78,37 @@ public final class Library {
 
     /// Saves, and removes deleted clips for good. For quitting.
     func finish() {
-        for deletion in deletions { erase(deletion.clip.id) }
+        pendingSave?.cancel()
+        pendingRemoval.formUnion(deletions.map(\.clip.id))
         deletions = []
         saveNow()
     }
 
     public func saveNow() {
-        do { try store.save(history.clips); saveError = nil } catch { saveError = error.localizedDescription }
+        do {
+            try store.save(history.clips)
+            removeObsoletePayloads()
+            saveError = nil
+        } catch { saveError = error.localizedDescription }
+    }
+
+    /// Only discard payloads once the on-disk index no longer depends on them.
+    private func removeObsoletePayloads() {
+        for id in pendingRemoval { erase(id) }
+        pendingRemoval.removeAll()
+    }
+
+    /// Commit first so a failed write leaves the list and its undo stack intact.
+    func clearHistory(includingProtected: Bool) throws {
+        let kept = history.clips.filter { !includingProtected && ($0.pinned || !$0.tags.isEmpty) }
+        try store.save(kept)
+        pendingSave?.cancel()
+        pendingRemoval.formUnion(Set(history.clips.map(\.id)).subtracting(kept.map(\.id)))
+        pendingRemoval.formUnion(deletions.map(\.clip.id))
+        history = History(clips: kept, limit: history.limit)
+        deletions.removeAll()
+        removeObsoletePayloads()
+        saveError = nil
     }
 
     public func add(_ content: ClipContent, source: String?) {
@@ -117,22 +148,44 @@ public final class Library {
         return image
     }
 
-    public func importFromCopyQ(progress: @escaping @Sendable (Int, Int) -> Void) async throws -> String {
+    public func importFromCopyQ(app: URL = URL(filePath: "/Applications/CopyQ.app"),
+                                defaults: UserDefaults = .standard,
+                                progress: @escaping @Sendable (Int, Int) -> Void) async throws -> String {
         let store = store
-        let output = try await Task.detached { () -> CopyQImport.Output in
-            let output = try CopyQImport().read(progress: progress)
-            for item in output.items where item.content.needsPayload { try store.savePayload(item.content, id: item.clip.id) }
-            return output
+        let (incoming, unsupported) = try await Task.detached {
+            var clips: [Clip] = []
+            do {
+                let unsupported = try CopyQImport(app: app).readItems(progress: progress) { item in
+                    if item.content.needsPayload { try store.savePayload(item.content, id: item.clip.id) }
+                    clips.append(item.clip)
+                }
+                return (clips, unsupported)
+            } catch {
+                for clip in clips { store.deletePayload(clip.id) }
+                throw error
+            }
         }.value
-        var result = History.ImportResult()
-        change { result = $0.merge(output.items.map(\.clip)) }
-        let kept = Set(history.clips.map(\.id))
-        for item in output.items where !kept.contains(item.clip.id) { store.deletePayload(item.clip.id) }
-        saveNow()
-        var parts = ["\(result.added) clips imported."]
-        if result.merged > 0 { parts.append("\(result.merged) duplicates merged.") }
-        if result.overLimit > 0 { parts.append("\(result.overLimit) oldest clips dropped, over your limit.") }
-        if output.unsupported > 0 { parts.append("\(output.unsupported) couldn't be read.") }
+
+        // Copies made during the import must survive too. Commit before reporting success.
+        let oldLimit = history.limit
+        var merged = history
+        let result = merged.merge(incoming, expandLimit: true)
+        defer {
+            let kept = Set(history.clips.map(\.id))
+            for clip in incoming where !kept.contains(clip.id) { store.deletePayload(clip.id) }
+        }
+        try store.save(merged.clips)
+        pendingSave?.cancel()
+        history = merged
+        removeObsoletePayloads()
+        saveError = nil
+        var parts = [result.added == 1 ? "1 clip imported." : "\(result.added) clips imported."]
+        if result.merged > 0 { parts.append(result.merged == 1 ? "1 duplicate merged." : "\(result.merged) duplicates merged.") }
+        if unsupported > 0 { parts.append("\(unsupported) couldn't be read.") }
+        if history.limit > oldLimit {
+            defaults.set(history.limit, forKey: "limit")
+            parts.append("Limit raised to \(history.limit).")
+        }
         return parts.joined(separator: " ")
     }
 }

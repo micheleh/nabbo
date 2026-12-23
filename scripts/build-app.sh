@@ -6,17 +6,28 @@
 # build as a different app: it asks again for paste and keychain access.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Expected VERSION in major.minor.patch form" >&2
+    exit 1
+fi
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
-APP="dist/Nabbo.app"
+mkdir -p dist
+STAGE="$(mktemp -d dist/build.XXXXXXXX)"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Nabbo.app"
 
 swift build -c release --product Nabbo
 BIN="$(swift build -c release --show-bin-path)"
-rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swiftc -target "$(uname -m)-apple-macosx26.0" Sources/NabboUI/NabboIcon.swift scripts/render-icon.swift -o "$STAGE/render-icon"
+"$STAGE/render-icon" "$STAGE/Nabbo.iconset"
+iconutil -c icns "$STAGE/Nabbo.iconset" -o "$APP/Contents/Resources/Nabbo.icns"
 cp "$BIN/Nabbo" "$APP/Contents/MacOS/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" App/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
 codesign --force --sign "${SIGN_IDENTITY:--}" --timestamp=none "$APP"
 codesign --verify --strict "$APP"
-echo "Built $APP ($VERSION)"
+if [[ -e dist/Nabbo.app ]]; then mv dist/Nabbo.app "$STAGE/previous.app"; fi
+mv "$APP" dist/Nabbo.app
+echo "Built dist/Nabbo.app ($VERSION)"

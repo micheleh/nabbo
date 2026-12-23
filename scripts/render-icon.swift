@@ -1,0 +1,21 @@
+import SwiftUI
+
+@main
+struct RenderIcon {
+    @MainActor static func main() throws {
+        let folder = URL(filePath: CommandLine.arguments[1])
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for size in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let width = CGFloat(size)
+                let renderer = ImageRenderer(content: NabboIcon().frame(width: width, height: width))
+                renderer.scale = CGFloat(scale)
+                guard let image = renderer.cgImage,
+                      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+                else { throw CocoaError(.fileWriteUnknown) }
+                let suffix = scale == 2 ? "@2x" : ""
+                try png.write(to: folder.appending(path: "icon_\(size)x\(size)\(suffix).png"))
+            }
+        }
+    }
+}

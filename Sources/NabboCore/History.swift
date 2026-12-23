@@ -116,7 +116,7 @@ public struct History: Equatable, Sendable {
 
     /// Appends imported clips in their own order, after what's already here. A clip
     /// that already exists isn't repeated: it gains the imported tags and pin.
-    public mutating func merge(_ incoming: [Clip]) -> ImportResult {
+    public mutating func merge(_ incoming: [Clip], expandLimit: Bool = false) -> ImportResult {
         var result = ImportResult()
         var all = clips
         var places = Dictionary(all.enumerated().map { ($1.fingerprint, $0) }, uniquingKeysWith: { a, _ in a })
@@ -133,6 +133,9 @@ public struct History: Equatable, Sendable {
             }
         }
         clips = Self.pinnedFirst(all)
+        if expandLimit {
+            limit = max(limit, clips.count { !$0.pinned && $0.tags.isEmpty })
+        }
         let before = clips.count
         trim()
         result.overLimit = before - clips.count

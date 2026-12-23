@@ -1,30 +1,61 @@
 # Nabbo
 
-Copy it once. Nab it anytime. A native clipboard manager for Mac (macOS 26 or later).
+A native clipboard manager for macOS 26 or later. Find text, links, images and files in one searchable list. Pin frequently used clips at the top and give each clip as many tags as you like.
 
-- One searchable list with every value shown inline. Pinned clips stay at the top.
-- Several tags per clip; type `#` to search tags.
-- Resize the window from its edges, and move it by its top or bottom bar. Until Nabbo quits, it opens with the same size, place and spot in the list.
-- Reorder clips by dragging, or with ⌥↑ and ⌥↓.
-- Imports CopyQ clips with their order, tags and pins.
-- Keeps 500 clips by default. Pinned and tagged clips don't count and are never removed automatically.
-- The history is encrypted, with its key in your login keychain. Nothing leaves your Mac.
+## Get started
 
-Everything you copy is saved, including passwords. Values that look like secrets start out hidden in the list: anything a password manager marks as concealed, known kinds of API keys and tokens, private keys, links with a password or token in them, and single words that look randomly generated. This is a guess, so it misses some, such as ordinary-looking passwords. ⌘R, or clicking the eye icon, reveals a value until the popup closes. ⌘H hides or shows one for good, and Nabbo never overrides that.
+1. Open the disk image and drag **Nabbo** into Applications. If you already use Nabbo, quit it first and replace the app in its existing location.
+2. Open Nabbo. On first launch, choose whether to import from CopyQ, then click **Start Saving Clips**. Quitting the welcome screen leaves recording off.
+3. Copy something and allow clipboard access when macOS asks. Nabbo starts with new copies and skips anything already on the clipboard.
+4. Press **Control + backtick** (⌃\`) or use Nabbo’s menu bar icon. Search, select a clip and press **Return**. Press **⌘V** in the destination app to paste.
+
+For automatic pasting, open **Settings** and allow Nabbo to control other apps. This permission is optional. You can also change the shortcut, start Nabbo at login and adjust the clip limit in Settings. Existing users keep their history and preferences and skip the welcome screen.
+
+## Bring everything over from CopyQ
+
+Keep CopyQ open in `/Applications/CopyQ.app`. Check **Import all from CopyQ** during setup, or go to **Settings → CopyQ → Import All** any time.
+
+Nabbo reads every tab in order and appends supported clips without changing CopyQ. Pinned clips stay at the top. Duplicates merge their tags and pins, so you can safely repeat an import. The clip limit increases if needed to keep all imported clips alongside existing ones. Settings reports the result, including any unreadable items such as encrypted CopyQ entries.
+
+## Privacy and retention
+
+- **Passwords can be saved.** Nabbo masks likely secrets, including values marked concealed by password managers. Detection can miss ordinary-looking passwords. Hidden values are excluded from text search. Use the eye button for a temporary look or ⌘H to change how a clip is displayed permanently.
+- **Pause Recording** from the menu bar or popup before copying something sensitive. Pausing survives a restart. You can still use existing clips and explicitly import from CopyQ. Resuming skips anything copied during the pause.
+- The default limit is 500. Pinned and tagged clips are exempt. Drag clips to reorder within each group. When the limit is reached, Nabbo removes unprotected clips from the bottom.
+- **Settings → Clear History** keeps pinned and tagged clips unless you explicitly include them. Clearing also discards pending undo history and leaves the system clipboard alone.
+- Nabbo stores encrypted history in `~/Library/Application Support/Nabbo` and the encryption key in your login keychain. Nabbo has no cloud sync or analytics. Keep the key if you want to reopen your history.
+
+## Shortcuts
 
 | Key | Action |
 |---|---|
-| ⌃⌘V | Open Nabbo (change it in Settings) |
-| ↵ / ⇧↵ | Paste / paste as plain text |
-| ⌘1–⌘9 | Paste one of the first nine clips |
-| ⌘P, ⌘T | Pin, edit tags |
-| ⌘⌫ | Delete the clip. With text in the search, it clears the text instead; right-click a clip to delete it |
-| ⌘Z | Restore the last deleted clip, for 5 minutes or until Nabbo quits. If you've changed the search since, it undoes typing first |
-| ⌘H, ⌘R | Hide or stop hiding a value, reveal it until the popup closes |
+| ⌃\` | Open or close Nabbo |
+| ⌘, | Open Settings from the popup |
+| ↑ / ↓ | Select a clip |
+| ↵ / ⇧↵ | Choose a clip with formatting or as plain text |
+| ⌘1–⌘9 | Choose one of the first nine results |
+| ⌘P / ⌘T | Toggle pin or edit tags |
+| # | Search tags |
+| ⌥↑ / ⌥↓ | Move a clip within its group |
+| ⌘⌫ | Delete a clip or clear the search text. Right-click to delete a filtered result |
+| ⌘Z | Restore a deletion for up to five minutes or until quit. If the search changed, undo typing first |
+| ⌘H / ⌘R | Toggle hiding or reveal temporarily until the popup closes |
+| Esc | Clear search or close the popup |
 
-## Build
+Resize the popup from its edges or drag the top or bottom bar to move it. It remembers its size, position and place in the list until you quit.
 
-    scripts/build-app.sh                       # makes dist/Nabbo.app
-    swift test
-    swift run nabbo-check import               # trial CopyQ import, prints counts only
-    swift run nabbo-check snapshot <folder>    # pictures of the UI
+## Build and verify
+
+Use Xcode with Swift 6.2 or later and a macOS 26 or newer SDK. The scripts build for the current Mac’s architecture. Set `SIGN_IDENTITY` to the same signing identity for each build to keep keychain and system permissions stable. Without one the app is ad hoc signed.
+
+```sh
+swift test
+security find-identity -v -p codesigning
+export SIGN_IDENTITY="your signing identity fingerprint"
+scripts/build-app.sh                  # dist/Nabbo.app
+scripts/package-app.sh                # rebuild app, create and verify a DMG and SHA-256 checksum
+swift run nabbo-check snapshot /tmp/nabbo-previews  # synthetic data
+swift run nabbo-check import           # read-only CopyQ trial, prints counts and checks only
+```
+
+The disk image is for local installation. The packaging script does not submit anything for Apple notarization or publish releases.

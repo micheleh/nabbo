@@ -37,26 +37,34 @@ public struct CopyQImport: Sendable {
 
     /// Reads every tab, top to bottom, keeping order, tags and pins.
     public func read(progress: @Sendable (Int, Int) -> Void = { _, _ in }) throws -> Output {
+        var output = Output()
+        let unsupported = try readItems(progress: progress) { output.items.append($0) }
+        output.unsupported = unsupported
+        return output
+    }
+
+    /// Process images a batch at a time. Returns the number of unsupported items.
+    public func readItems(progress: @Sendable (Int, Int) -> Void, consume: (Item) throws -> Void) throws -> Int {
         let tabs = try JSONDecoder().decode([Tab].self, from: run("""
             var out=[]; var names=tab();
             for (var i=0;i<names.length;++i){ tab(names[i]); out.push({name:str(toBase64(names[i])),count:size()}); }
             print(JSON.stringify(out));
             """))
         let total = tabs.reduce(0) { $0 + $1.count }
-        var output = Output()
+        var unsupported = 0
         var done = 0
         for tab in tabs {
             for start in stride(from: 0, to: tab.count, by: 25) {
                 let end = min(start + 25, tab.count)
                 let rows = try JSONDecoder().decode([Row].self, from: run(Self.script(tab: tab.name, start: start, end: end)))
                 for row in rows {
-                    if let item = row.item { output.items.append(item) } else { output.unsupported += 1 }
+                    if let item = row.item { try consume(item) } else { unsupported += 1 }
                 }
                 done += end - start
                 progress(done, total)
             }
         }
-        return output
+        return unsupported
     }
 
     // No backslashes here: CopyQ expands escapes such as \n before it parses a script.

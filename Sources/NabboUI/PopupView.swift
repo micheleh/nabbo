@@ -15,6 +15,24 @@ public struct PopupView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search, or type # for tags", text: $model.query)
                     .textFieldStyle(.plain).font(.title3).focused($focus, equals: .search)
+                if !model.query.isEmpty {
+                    Button { model.query = ""; focus = .search } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).help("Clear search")
+                }
+                if let clipboard = model.clipboard {
+                    Button(action: model.togglePause) {
+                        if clipboard.paused {
+                            Label("Paused", systemImage: "play.fill").font(.callout).foregroundStyle(.orange)
+                        } else {
+                            Image(systemName: "pause.circle")
+                        }
+                    }
+                    .buttonStyle(.plain).help(clipboard.paused ? "Resume recording" : "Pause recording")
+                    .accessibilityLabel(clipboard.paused ? "Resume recording" : "Pause recording")
+                    Button(action: model.openSettings) { Image(systemName: "gearshape") }
+                        .buttonStyle(.plain).help("Settings (⌘,)").accessibilityLabel("Settings")
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
             .contentShape(.rect).gesture(WindowDragGesture())
@@ -22,21 +40,35 @@ public struct PopupView: View {
             if clips.isEmpty { empty } else { list(clips) }
             if model.editingTags, let clip = model.selected { Divider(); tagEditor(clip) }
             Divider()
-            footer.contentShape(.rect).gesture(WindowDragGesture())
+            footer(empty: clips.isEmpty).contentShape(.rect).gesture(WindowDragGesture())
         }
         .background(.regularMaterial)
         .clipShape(.rect(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator))
         .onDrop(of: [.data], delegate: Reorder(model: model))
+        .onChange(of: clips.map(\.id)) { model.reconcileSelection() }
         .onChange(of: model.focus) { focus = model.focus }
         .onAppear { focus = model.focus }
     }
 
     private var empty: some View {
-        ContentUnavailableView {
-            Label(model.query.isEmpty ? "Copy something to start" : "No matching clips", systemImage: "doc.on.clipboard")
+        let searching = !model.query.isEmpty
+        let paused = model.clipboard?.paused == true
+        let denied = model.clipboard?.denied == true
+        return ContentUnavailableView {
+            if searching { Label("No matching clips", systemImage: "magnifyingglass") }
+            else if paused { Label("Recording paused", systemImage: "pause.circle") }
+            else if denied { Label("Clipboard access is off", systemImage: "lock") }
+            else { Label("Copy something to start", systemImage: "doc.on.clipboard") }
         } description: {
-            Text(model.query.isEmpty ? "Everything you copy appears here. You can import CopyQ clips in Settings." : "Try another word or tag.")
+            if searching { Text("Try another word or tag.") }
+            else if paused { Text("Copies made while paused stay out of your history.") }
+            else if denied { Text("Allow Nabbo to read the clipboard in System Settings.") }
+            else { Text("Copy text, a link, an image or a file. Allow clipboard access if macOS asks.") }
+        } actions: {
+            if searching { Button("Clear Search") { model.query = "" } }
+            else if paused { Button("Resume Recording", action: model.togglePause) }
+            else { Button(denied ? "View Settings" : "Import from CopyQ…", action: model.openSettings) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -99,14 +131,25 @@ public struct PopupView: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
-    private var footer: some View {
+    private func footer(empty: Bool) -> some View {
         HStack(spacing: 14) {
             if let error = model.library.saveError {
                 Label("Couldn't save: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            } else if model.copyFailed {
+                Text("Couldn’t copy this clip. Try another one.").foregroundStyle(.red)
             } else if model.showsUndoHint {
                 Text("Clip deleted").foregroundStyle(.secondary); hint("⌘Z", "Undo")
             } else if model.editingTags {
                 hint("↵", "Add"); hint("⌫", "Remove last"); hint("esc", "Done")
+            } else if model.clipboard?.denied == true {
+                Button("Clipboard access is off. View Settings…", action: model.openSettings).buttonStyle(.link)
+            } else if empty {
+                hint("⌘,", "Settings")
+            } else if !model.willPaste {
+                hint("↵", "Copy"); hint("⇧↵", "Plain text")
+                Text("Then press ⌘V to paste").foregroundStyle(.secondary)
+                Spacer()
+                Button("Paste Settings…", action: model.openSettings).buttonStyle(.link)
             } else {
                 // With text in the search, ⌘⌫ edits it. In a narrow window there's no room.
                 if model.query.isEmpty {
@@ -197,8 +240,8 @@ struct ClipRow: View {
         })
         .simultaneousGesture(TapGesture().onEnded { model.select(clip.id) })
         .contextMenu {
-            Button("Paste") { model.paste(clip, false) }
-            Button("Paste as Plain Text") { model.paste(clip, true) }
+            Button(model.willPaste ? "Paste" : "Copy") { model.paste(clip, false) }
+            Button(model.willPaste ? "Paste as Plain Text" : "Copy as Plain Text") { model.paste(clip, true) }
             Divider()
             Button(clip.pinned ? "Unpin" : "Pin") { model.togglePin(clip) }
             Button("Edit Tags…") { model.editTags(clip) }

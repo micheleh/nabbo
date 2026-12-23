@@ -10,6 +10,11 @@ public final class PopupModel {
     enum Focus { case search, tags }
 
     let library: Library
+    let clipboard: Clipboard?
+    var copyFailed = false
+    var willPaste: Bool { clipboard?.willPaste ?? true }
+    @ObservationIgnored var openSettings: () -> Void = {}
+    @ObservationIgnored var togglePause: () -> Void = {}
     var query = "" { didSet { if query != oldValue { selectFirst() } } }
     var selection: UUID?
     var editingTags = false
@@ -52,7 +57,10 @@ public final class PopupModel {
     @ObservationIgnored var paste: (Clip, Bool) -> Void = { _, _ in }
     @ObservationIgnored var close: () -> Void = {}
 
-    public init(library: Library) { self.library = library }
+    public init(library: Library, clipboard: Clipboard? = nil) {
+        self.library = library
+        self.clipboard = clipboard
+    }
 
     var clips: [Clip] { library.history.search(query) }
     var selected: Clip? { library.history.clips.first { $0.id == selection } }
@@ -60,6 +68,7 @@ public final class PopupModel {
     /// Starts on the newest recent clip the first time, and after that where the list was left.
     /// The search always starts empty.
     public func open() {
+        copyFailed = false
         let kept = selection
         query = ""
         editingTags = false
@@ -93,6 +102,7 @@ public final class PopupModel {
 
     /// Notes where the list is, for the next time it opens.
     func closed() {
+        revealed.removeAll()
         left = Place(clips: clips.map(\.id), visible: visible, wasNewest: selection == library.history.newestRecent?.id,
                      wasSearching: !query.isEmpty)
     }
@@ -127,6 +137,11 @@ public final class PopupModel {
 
     private func scrollToSelection(_ anchor: UnitPoint? = nil) {
         if let selection { scroll(to: selection, anchor) }
+    }
+
+    /// A copy or import can populate the list while the empty state is visible.
+    func reconcileSelection() {
+        if !editingTags, !clips.contains(where: { $0.id == selection }) { selectFirst() }
     }
 
     private func selectFirst() {
@@ -275,6 +290,7 @@ public final class PopupModel {
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let code = Int(event.keyCode)
         let composing = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        if flags == .command, code == kVK_ANSI_Comma { openSettings(); return true }
         if flags == .command, code == kVK_ANSI_Z, !composing, undoesDelete { undoDelete(); return true }
         if flags == .command, let action = Self.editing[code] { return NSApp.sendAction(action, to: nil, from: nil) }
         // Leave keys to an input method that's composing text.

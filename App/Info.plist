@@ -5,6 +5,7 @@
 <key>CFBundleDisplayName</key><string>Nabbo</string>
 <key>CFBundleIdentifier</key><string>app.nabbo.Nabbo</string>
 <key>CFBundleExecutable</key><string>Nabbo</string>
+<key>CFBundleIconFile</key><string>Nabbo.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>__VERSION__</string>
 <key>CFBundleVersion</key><string>__BUILD__</string>

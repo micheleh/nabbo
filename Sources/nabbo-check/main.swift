@@ -25,7 +25,7 @@ let folder = FileManager.default.temporaryDirectory.appending(path: "nabbo-check
 defer { try? FileManager.default.removeItem(at: folder) }
 let store = try Store(folder: folder, key: SymmetricKey(size: .bits256))
 var history = History()
-let result = history.merge(output.items.map(\.clip))
+let result = history.merge(output.items.map(\.clip), expandLimit: true)
 let kept = Set(history.clips.map(\.id))
 for item in output.items where kept.contains(item.clip.id) && item.content.needsPayload {
     try store.savePayload(item.content, id: item.clip.id)

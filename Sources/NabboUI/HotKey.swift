@@ -5,7 +5,7 @@ public struct Shortcut: Equatable {
     public var keyCode: Int
     public var modifiers: NSEvent.ModifierFlags
     public var label: String
-    public static let standard = Shortcut(keyCode: kVK_ANSI_V, modifiers: [.control, .command], label: "V")
+    public static let standard = Shortcut(keyCode: kVK_ANSI_Grave, modifiers: .control, label: "`")
 
     public var display: String {
         (modifiers.contains(.control) ? "⌃" : "") + (modifiers.contains(.option) ? "⌥" : "")
@@ -25,15 +25,13 @@ public struct Shortcut: Equatable {
         self.init(keyCode: code, modifiers: flags, label: label)
     }
 
-    static func load() -> Shortcut {
-        let d = UserDefaults.standard
+    static func load(from d: UserDefaults = .standard) -> Shortcut {
         guard let label = d.string(forKey: "shortcutLabel") else { return .standard }
         return Shortcut(keyCode: d.integer(forKey: "shortcutKey"),
                         modifiers: .init(rawValue: UInt(d.integer(forKey: "shortcutModifiers"))), label: label)
     }
 
-    func save() {
-        let d = UserDefaults.standard
+    func save(to d: UserDefaults = .standard) {
         d.set(keyCode, forKey: "shortcutKey")
         d.set(Int(modifiers.rawValue), forKey: "shortcutModifiers")
         d.set(label, forKey: "shortcutLabel")
