@@ -116,7 +116,17 @@ public final class Clipboard {
     /// it's also true when only some apps may be controlled.
     static var mayPaste: Bool { CGPreflightPostEventAccess() }
 
-    static func askToPaste() { _ = CGRequestPostEventAccess() }
+    /// macOS can decline without showing another prompt. In that case take the
+    /// user to the permission list. Opening Settings doesn't grant access.
+    static func askToPaste(
+        request: () -> Bool = CGRequestPostEventAccess,
+        openSettings: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    ) -> Bool {
+        if request() { return true }
+        // The pane's name changed in macOS 27, but its link still uses Accessibility.
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        return openSettings(url)
+    }
 
     /// What Privacy & Security calls the list Nabbo has to be in.
     static func permissionName(on version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> String {

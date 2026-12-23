@@ -678,6 +678,19 @@ import Testing
         #expect(name(28, 0) == "System & App Protection Override")
     }
 
+    @Test func pasteRequestOpensSettingsOnlyWhenAccessIsMissing() {
+        var opened: [URL] = []
+        func open(_ url: URL) -> Bool {
+            opened.append(url)
+            return true
+        }
+        #expect(Clipboard.askToPaste(request: { true }, openSettings: open))
+        #expect(opened.isEmpty)
+        #expect(Clipboard.askToPaste(request: { false }, openSettings: open))
+        #expect(opened.map(\.absoluteString) == ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+        #expect(!Clipboard.askToPaste(request: { false }, openSettings: { _ in false }))
+    }
+
     @Test func clipboardRoundTrip() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let board = NSPasteboard(name: .init("nabbo-test-\(UUID().uuidString)"))

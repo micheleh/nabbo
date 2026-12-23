@@ -23,6 +23,7 @@ struct SettingsView: View {
     @State private var importFailed = false
     @State private var atLogin = false
     @State private var loginError: String?
+    @State private var pasteSettingsFailed = false
     @State private var confirmingLimit = false
     @State private var confirmingClear = false
     @State private var includeProtected = false
@@ -47,10 +48,17 @@ struct SettingsView: View {
                         get: { !clipboard.copyOnly }, set: { clipboard.copyOnly = !$0 }))
                 } else {
                     LabeledContent {
-                        Button("Allow…") { Clipboard.askToPaste() }
+                        Button("Allow…") {
+                            pasteSettingsFailed = !Clipboard.askToPaste()
+                            clipboard.refreshAccess()
+                        }
                     } label: {
                         Text("Paste automatically on Return")
-                        Text("Optional. Until you allow control in Privacy & Security › \(Clipboard.permissionName()), press ⌘V after choosing a clip.")
+                        if pasteSettingsFailed {
+                            Text("Couldn’t open System Settings. Go to Privacy & Security › \(Clipboard.permissionName()) and enable Nabbo.").foregroundStyle(.red)
+                        } else {
+                            Text("Enable Nabbo in Privacy & Security › \(Clipboard.permissionName()), or press ⌘V after choosing a clip.")
+                        }
                     }
                 }
             }

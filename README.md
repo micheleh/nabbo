@@ -11,7 +11,13 @@ A native clipboard manager for macOS 26 or later. Find text, links, images and f
 3. Copy something and allow clipboard access when macOS asks. Nabbo starts with new copies and skips anything already on the clipboard.
 4. Press **Control + backtick** (⌃\`) or use Nabbo’s menu bar icon. Search, select a clip and press **Return**. Press **⌘V** in the destination app to paste.
 
-For automatic pasting, open **Settings** and allow Nabbo to control other apps. This permission is optional. You can also change the shortcut, start Nabbo at login and adjust the clip limit in Settings. Existing users keep their history and preferences and skip the welcome screen.
+You can change the shortcut, start Nabbo at login and adjust the clip limit in Settings. Existing users keep their history and preferences and skip the welcome screen.
+
+### Optional automatic paste
+
+In **Nabbo Settings**, click **Allow…** next to **Paste automatically on Return**. Nabbo needs permission to send ⌘V. On macOS 27.3 this is under **Privacy & Security → System & App Protection Override**. The full override grants broad control of your Mac. You can leave it off and press ⌘V yourself.
+
+Once macOS allows Nabbo to send keystrokes, **Allow…** becomes a toggle. If Nabbo already has full control in System Settings but the button remains after relaunching, try removing just Nabbo with **−** and adding it again with **+**. Select the same copy of Nabbo that you run.
 
 ## Bring everything over from CopyQ
 
