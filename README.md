@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" height="128" alt="Nabbo icon: a small creature peeking over a page">
+
 # Nabbo
 
 A native clipboard manager for macOS 26 or later. Find text, links, images and files in one searchable list. Pin frequently used clips at the top and give each clip as many tags as you like.
