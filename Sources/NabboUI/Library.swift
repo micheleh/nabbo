@@ -6,6 +6,8 @@ import Observation
 @Observable
 public final class Library {
     public private(set) var history: History
+    /// Every recorded copy has a fresh event ID, even when it reuses an existing clip.
+    @ObservationIgnored private(set) var lastCopy: (event: UUID, clipID: UUID)?
     public private(set) var saveError: String?
     /// Deleted clips that can still be restored, oldest first. They're already gone from the saved
     /// index; only their payload files stay, until the time is up or Nabbo quits.
@@ -114,10 +116,12 @@ public final class Library {
     public func add(_ content: ClipContent, source: String?) {
         guard !content.isEmpty else { return }
         let clip = Clip(content: content, source: source)
-        if content.needsPayload, !history.clips.contains(where: { $0.fingerprint == clip.fingerprint }) {
+        let existing = history.clips.first { $0.fingerprint == clip.fingerprint }
+        if content.needsPayload, existing == nil {
             do { try store.savePayload(content, id: clip.id) } catch { saveError = error.localizedDescription; return }
         }
         change { $0.add(clip) }
+        lastCopy = (event: clip.id, clipID: existing?.id ?? clip.id)
     }
 
     public func content(of clip: Clip) -> ClipContent {

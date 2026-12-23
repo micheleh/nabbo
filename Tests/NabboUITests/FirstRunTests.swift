@@ -53,6 +53,31 @@ import Testing
         library.finish()
     }
 
+    @Test func openingChecksForAPendingCopyButIgnoresNabbosOwnWrites() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); cleanUp() }
+        let library = try library()
+        defer { library.finish() }
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let clipboard = Clipboard(library: library, board: board, defaults: defaults)
+        let model = PopupModel(library: library, clipboard: clipboard)
+        library.add(ClipContent(text: "earlier"), source: nil)
+        model.open()
+        model.query = "earlier"
+        model.closed()
+        Clipboard.write(ClipContent(text: "just copied"), to: board, plain: false)
+        model.open()
+        #expect(model.selected?.text == "just copied" && model.query.isEmpty)
+
+        model.query = "earlier"
+        let selected = try #require(model.selected)
+        #expect(clipboard.copy(selected, plain: false))
+        model.closed()
+        model.open()
+        #expect(model.query == "earlier" && model.selection == selected.id)
+        #expect(library.history.newestRecent?.text == "just copied")
+    }
+
     @Test func pauseSkipsChangesEvenAcrossRestarts() throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally(); cleanUp() }

@@ -55,7 +55,7 @@ Nabbo reads every tab in order and appends supported clips without changing Copy
 | ⌘H / ⌘R | Toggle hiding or reveal temporarily until the popup closes |
 | Esc | Clear search or close the popup |
 
-Resize the popup from its edges or drag the top or bottom bar to move it. It remembers its size, position and place in the list until you quit.
+Resize the popup from its edges or drag the top or bottom bar to move it. Until you quit, Nabbo remembers the popup’s size and position, your search, the selected clip and where you scrolled. If you copy something while the popup is closed, it reopens with the search cleared and the latest copy selected and in view.
 
 ## Build and verify
 

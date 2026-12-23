@@ -45,21 +45,29 @@ import Testing
         #expect(press(m, 0) == false)
     }
 
-    @Test func reopeningKeepsTheSelection() throws {
+    @Test func reopeningKeepsTheViewUntilTheNextCopy() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
-        let m = try model([("P", true), ("a", false), ("b", false), ("c", false)])
+        let m = try model([("P", true), ("item a", false), ("item b", false), ("c", false)])
         func copy(_ text: String) { m.library.add(ClipContent(text: text), source: nil) }
-        // On the newest clip, a fresh copy takes over.
-        m.closed(); copy("new"); m.open()
-        #expect(m.selected?.text == "new")
-        // Anywhere else, the selection stays.
-        press(m, 125); press(m, 125)
-        m.closed(); copy("newer"); m.open()
-        #expect(m.selected?.text == "b")
-        // A search is cleared, but its clip stays selected.
-        m.query = "c"
+        m.query = "item"
+        press(m, 125)
+        let scroll = m.scroll
         m.closed(); m.open()
-        #expect(m.query.isEmpty && m.selected?.text == "c")
+        #expect(m.query == "item" && m.selected?.text == "item b")
+        #expect(m.scroll == scroll)
+
+        m.closed(); copy("new"); copy("newer"); m.open()
+        #expect(m.query.isEmpty && m.selected?.text == "newer")
+        // Copying the same thing again counts even if the list doesn't change.
+        press(m, 125)
+        m.closed(); copy("newer"); m.open()
+        #expect(m.selected?.text == "newer")
+        // A pinned duplicate stays pinned and becomes the selection.
+        m.closed(); copy("P"); m.open()
+        #expect(m.selected?.text == "P" && m.selected?.pinned == true)
+        press(m, 125); press(m, 125)
+        m.closed(); m.open()
+        #expect(m.selected?.text == "new")
         // If the clip is gone, start fresh.
         m.closed(); m.library.change { $0.delete(m.selection!) }; m.open()
         #expect(m.selected?.text == "newer")
@@ -90,22 +98,26 @@ import Testing
         try await settle()
         #expect(abs(list.contentView.bounds.origin.y - before) < 1)
 
-        // Clips copied while it's closed don't push the rows away.
+        // New copies bring the latest one into view, even from deep in a search.
+        m.query = "clip"
+        for _ in 0..<40 { press(m, 125) }
+        try await settle()
         m.closed(); panel.orderOut(nil)
         for i in 1...12 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
         try await settle()
         m.open(); panel.orderFront(nil)
         try await settle()
-        #expect(m.visible.contains(m.selection!))
-        #expect(m.visible.symmetricDifference(rows).count <= 2)
+        #expect(m.query.isEmpty && m.selected?.text == "new 12")
+        #expect(m.isOnScreen(m.selection!) == true)
 
-        // And again, from where the last opening scrolled to.
+        // A fresh copy also scrolls into view when the newest clip was selected.
         m.closed(); panel.orderOut(nil)
         for i in 13...20 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
         try await settle()
         m.open(); panel.orderFront(nil)
         try await settle()
-        #expect(m.visible.symmetricDifference(rows).count <= 2)
+        #expect(m.selected?.text == "new 20")
+        #expect(m.isOnScreen(m.selection!) == true)
     }
 
     @Test func returnScrollsToAClipOffScreenFirst() async throws {

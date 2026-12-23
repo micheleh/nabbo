@@ -51,8 +51,7 @@ public final class PopupModel {
     private struct Place {
         var clips: [UUID]
         var visible: Set<UUID>
-        var wasNewest: Bool
-        var wasSearching: Bool
+        var copyEvent: UUID?
     }
     @ObservationIgnored var paste: (Clip, Bool) -> Void = { _, _ in }
     @ObservationIgnored var close: () -> Void = {}
@@ -65,24 +64,28 @@ public final class PopupModel {
     var clips: [Clip] { library.history.search(query) }
     var selected: Clip? { library.history.clips.first { $0.id == selection } }
 
-    /// Starts on the newest recent clip the first time, and after that where the list was left.
-    /// The search always starts empty.
+    /// Keep the last view unless a clip was copied while the popup was closed.
     public func open() {
+        // Catch a copy made just before the shortcut, ahead of the next timer tick.
+        clipboard?.check()
         copyFailed = false
-        let kept = selection
-        query = ""
         editingTags = false
         newTag = ""
         revealed = []
         justDeleted = false
         focus = .search
-        guard let left, let kept, library.history.clips.contains(where: { $0.id == kept }) else { return selectFirst() }
-        // On the newest clip, stay on the newest, so a fresh copy is ready to paste.
-        selection = left.wasNewest ? library.history.newestRecent?.id ?? kept : kept
-        if left.wasSearching { scrollToSelection(.center); return }
+        if let copy = library.lastCopy, copy.event != left?.copyEvent,
+           library.history.clips.contains(where: { $0.id == copy.clipID }) {
+            query = ""
+            selection = copy.clipID
+            scrollToSelection(.center)
+            return
+        }
+        guard let left else { return selectFirst() }
         let now = clips.map(\.id)
-        guard !left.wasNewest, now != left.clips else { return }
-        // Clips copied meanwhile push the rows down, so go back to the row that was on top.
+        guard let kept = selection, now.contains(kept) else { return selectFirst() }
+        guard now != left.clips else { return }
+        // An import or a change to the history limit can shift rows without a copy.
         let present = Set(now)
         if let top = left.clips.first(where: { left.visible.contains($0) && present.contains($0) }), top != left.clips.first {
             scroll(to: top, .top)
@@ -103,8 +106,7 @@ public final class PopupModel {
     /// Notes where the list is, for the next time it opens.
     func closed() {
         revealed.removeAll()
-        left = Place(clips: clips.map(\.id), visible: visible, wasNewest: selection == library.history.newestRecent?.id,
-                     wasSearching: !query.isEmpty)
+        left = Place(clips: clips.map(\.id), visible: visible, copyEvent: library.lastCopy?.event)
     }
 
     private func scroll(to id: UUID, _ anchor: UnitPoint?) {
