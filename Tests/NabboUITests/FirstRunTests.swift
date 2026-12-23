@@ -44,7 +44,7 @@ import Testing
         let model = PopupModel(library: library)
         model.open()
         let panel = PopupPanel(content: PopupView(model: model))
-        panel.orderFrontRegardless()
+        panel.showForTest()
         defer { panel.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(350))
         library.add(ClipContent(text: "first"), source: nil)

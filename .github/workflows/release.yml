@@ -26,6 +26,8 @@ jobs:
           persist-credentials: false
 
       - name: Test
+        env:
+          NABBO_VISIBLE_TESTS: "1"
         run: |
           xcodebuild -version
           swift test

@@ -82,6 +82,8 @@ swift run nabbo-check snapshot /tmp/nabbo-previews  # synthetic data
 swift run nabbo-check import           # read-only CopyQ trial, prints counts and checks only
 ```
 
+`swift test` keeps test windows transparent and lets clicks pass through. It skips two button tests that require keyboard focus. To see the windows and run every test, use `NABBO_VISIBLE_TESTS=1 swift test`. The release workflow runs the full suite.
+
 ## Publish a release
 
 Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.3 from the current commit, run

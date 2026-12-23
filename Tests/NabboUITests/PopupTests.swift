@@ -81,7 +81,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model((1...80).map { ("clip \($0)", false) })
         let panel = PopupPanel(content: PopupView(model: m))
-        panel.orderFront(nil)
+        panel.showForTest()
         defer { panel.orderOut(nil) }
         func settle() async throws { try await Task.sleep(for: .milliseconds(500)) }
         try await settle()
@@ -94,7 +94,7 @@ import Testing
 
         m.closed(); panel.orderOut(nil)
         try await settle()
-        m.open(); panel.orderFront(nil)
+        m.open(); panel.showForTest()
         try await settle()
         #expect(abs(list.contentView.bounds.origin.y - before) < 1)
 
@@ -105,7 +105,7 @@ import Testing
         m.closed(); panel.orderOut(nil)
         for i in 1...12 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
         try await settle()
-        m.open(); panel.orderFront(nil)
+        m.open(); panel.showForTest()
         try await settle()
         #expect(m.query.isEmpty && m.selected?.text == "new 12")
         #expect(m.isOnScreen(m.selection!) == true)
@@ -114,7 +114,7 @@ import Testing
         m.closed(); panel.orderOut(nil)
         for i in 13...20 { m.library.add(ClipContent(text: "new \(i)"), source: nil) }
         try await settle()
-        m.open(); panel.orderFront(nil)
+        m.open(); panel.showForTest()
         try await settle()
         #expect(m.selected?.text == "new 20")
         #expect(m.isOnScreen(m.selection!) == true)
@@ -127,7 +127,7 @@ import Testing
         var pasted: [String] = []
         m.paste = { pasted.append(String($0.text.prefix { $0 != "\n" }) + ($1 ? " plain" : "")) }
         let panel = PopupPanel(content: PopupView(model: m))
-        panel.orderFront(nil)
+        panel.showForTest()
         defer { panel.orderOut(nil) }
         func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
         try await settle()
@@ -197,7 +197,7 @@ import Testing
             m.closed(); panel.orderOut(nil)
             try await settle()
             for text in copies { m.library.add(ClipContent(text: text), source: nil) }
-            m.open(); panel.orderFront(nil)
+            m.open(); panel.showForTest()
             for _ in 0..<60 {
                 #expect(returnKey() == [copies.last!])
                 try await Task.sleep(for: .milliseconds(2))
@@ -252,7 +252,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model((1...30).map { ("pin \($0)", true) } + (1...60).map { ("clip \($0)", false) })
         let panel = PopupPanel(content: PopupView(model: m))
-        panel.orderFront(nil)
+        panel.showForTest()
         defer { panel.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(500))
         let list = try #require(scrollView(in: panel.contentView!))
@@ -396,7 +396,7 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.orderFrontRegardless()
+        window.showForTest()
         defer { window.close() }
         func height(selecting id: UUID) async throws -> CGFloat {
             m.select(id)
@@ -430,7 +430,7 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.orderFrontRegardless()
+        window.showForTest()
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(500))
         // 14 of each row is padding.
@@ -439,7 +439,8 @@ import Testing
         }
     }
 
-    @Test func clickingTheEyeRevealsAndHidesAgain() async throws {
+    @Test(.enabled(if: visibleTestWindows, "Needs keyboard focus. Set NABBO_VISIBLE_TESTS=1."))
+    func clickingTheEyeRevealsAndHidesAgain() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("plain", false), ("AKIA" + "EXAMPLEEXAMPLE00", false)])
         var pastes = 0
@@ -476,7 +477,8 @@ import Testing
         #expect(pastes == 1)
     }
 
-    @Test func clickingThePinUnpins() async throws {
+    @Test(.enabled(if: visibleTestWindows, "Needs keyboard focus. Set NABBO_VISIBLE_TESTS=1."))
+    func clickingThePinUnpins() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let m = try model([("P", true), ("Q", true), ("R", true), ("a", false)])
         var pastes = 0
@@ -650,7 +652,7 @@ import Testing
         let m = try model([("apple", false), ("b", false)])
         let panel = PopupPanel(content: PopupView(model: m))
         panel.onKey = { m.handle($0) }
-        panel.orderFront(nil)
+        panel.showForTest()
         defer { panel.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(300))
         func field(in view: NSView) -> NSTextField? {
