@@ -52,6 +52,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private let pauseItem = NSMenuItem(title: "", action: #selector(togglePause), keyEquivalent: "")
     private var registered = false
     private var statusItem: NSStatusItem!
+    private let updates = Updates()
     private let hotKey = HotKey()
     private var shortcut = Shortcut.load()
 
@@ -217,10 +218,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "About Nabbo", action: #selector(about), keyEquivalent: "")
+        updates.start(in: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Nabbo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
+        for item in menu.items where item.target == nil && item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
     }
 
@@ -234,7 +236,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private func presentSettings(importAll: Bool) {
         hide()
         if settings == nil {
-            let view = SettingsView(library: library, clipboard: clipboard, limit: library.history.limit,
+            let view = SettingsView(library: library, clipboard: clipboard, updates: updates.preferences, limit: library.history.limit,
                                     shortcut: shortcut, shortcutTaken: !registered, importOnOpen: importAll,
                                     togglePause: { [weak self] in self?.togglePause() }, setShortcut: { [weak self] new in
                 guard let self else { return false }

@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     let library: Library
     let clipboard: Clipboard
+    let updates: UpdatePreferences
     @State var limit: Int
     @State var shortcut: Shortcut
     @State var shortcutTaken: Bool
@@ -62,6 +63,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            UpdateSettings(updates: updates)
             Section("CopyQ") {
                 LabeledContent {
                     if importing {

@@ -55,7 +55,7 @@ public enum Snapshot {
         try await draw(popup, dark: false, to: folder.appending(path: "secret-revealed.png"))
         model.editTags(library.history.clips[0])
         try await draw(popup, dark: false, to: folder.appending(path: "tags.png"))
-        let settings = SettingsView(library: library, clipboard: clipboard, limit: 500, shortcut: .standard,
+        let settings = SettingsView(library: library, clipboard: clipboard, updates: UpdatePreferences(updater: nil), limit: 500, shortcut: .standard,
                                     shortcutTaken: false, importOnOpen: false, togglePause: {}, setShortcut: { _ in true }, recording: { _ in })
         try await draw(settings, dark: false, to: folder.appending(path: "settings.png"))
         // Opening with many pinned clips must land on the newest recent one.

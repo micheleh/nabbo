@@ -12,4 +12,11 @@
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>SUFeedURL</key><string>https://github.com/micheleh/nabbo/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>brP+DRkjSsR60rQ9VRtiw6mgHRCUkAO2nlvjVyR34Tk=</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAutomaticallyUpdate</key><true/>
 </dict></plist>

@@ -19,15 +19,17 @@ APP="$STAGE/Nabbo.app"
 
 swift build -c release --product Nabbo
 BIN="$(swift build -c release --show-bin-path)"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 swiftc -target "$(uname -m)-apple-macosx26.0" Sources/NabboUI/NabboIcon.swift scripts/render-icon.swift -o "$STAGE/render-icon"
 "$STAGE/render-icon" "$STAGE/Nabbo.iconset"
 iconutil -c icns "$STAGE/Nabbo.iconset" -o "$APP/Contents/Resources/Nabbo.icns"
 cp "$BIN/Nabbo" "$APP/Contents/MacOS/"
+ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE.txt"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" App/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
 codesign --force --sign "${SIGN_IDENTITY:--}" --timestamp=none "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --deep --strict "$APP"
 if [[ -e dist/Nabbo.app ]]; then mv dist/Nabbo.app "$STAGE/previous.app"; fi
 mv "$APP" dist/Nabbo.app
 echo "Built dist/Nabbo.app ($VERSION)"

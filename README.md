@@ -18,6 +18,17 @@ A native clipboard manager for macOS 26 or later. Find text, links, images and f
 
 You can change the shortcut, start Nabbo at login and adjust the clip limit in Settings. Existing users keep their history and preferences and skip the welcome screen.
 
+### Updates
+
+Choose **Check for Updates…** from the menu bar or **Settings → Updates → Check Now** at any time, even with automatic updates off.
+
+Both switches in **Settings → Updates** start on.
+
+- **Check for updates automatically** checks GitHub Releases daily. Turning it off pauses automatic downloads and remembers your download preference.
+- **Download and install updates automatically** downloads signed updates in the background and installs them when you quit Nabbo. Turn it off to review new versions before installing.
+
+Update checks send no clipboard contents. Public releases are ad hoc signed, so macOS may ask for permissions again after an update. If you want to keep a locally signed build, turn off automatic installation.
+
 ### Optional automatic paste
 
 In **Nabbo Settings**, click **Allow…** next to **Paste automatically on Return**. Nabbo needs permission to send ⌘V. On macOS 27.3 this is under **Privacy & Security → System & App Protection Override**. The full override grants broad control of your Mac. You can leave it off and press ⌘V yourself.
@@ -80,4 +91,10 @@ git tag v0.2.3
 git push origin v0.2.3
 ```
 
-The [release workflow](.github/workflows/release.yml) runs the tests, sets the app version from the tag, then builds and verifies the Apple Silicon disk image. It publishes `Nabbo-arm64.dmg` and its SHA-256 checksum to GitHub Releases. The download button follows the latest release automatically.
+The [release workflow](.github/workflows/release.yml) runs the tests, sets the app version from the tag, then builds and verifies the Apple Silicon disk image. It publishes `Nabbo-arm64.dmg`, its SHA-256 checksum and the signed Sparkle feed `appcast.xml` to GitHub Releases. The feed and download button follow the latest release. Sparkle compares the commit count in `CFBundleVersion`, so publish each new version from a newer commit.
+
+The workflow uses the `SPARKLE_PRIVATE_KEY` Actions secret to sign both the feed and the disk image. To check which public key matches the local signing key in Keychain, compare the following output with `SUPublicEDKey` in `App/Info.plist`.
+
+```sh
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account app.nabbo.Nabbo -p
+```
