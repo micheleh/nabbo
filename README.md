@@ -73,11 +73,11 @@ swift run nabbo-check import           # read-only CopyQ trial, prints counts an
 
 ## Publish a release
 
-Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.1 from the current commit, run
+Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.2 from the current commit, run
 
 ```sh
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.2.2
+git push origin v0.2.2
 ```
 
 The [release workflow](.github/workflows/release.yml) runs the tests, sets the app version from the tag, then builds and verifies the Apple Silicon disk image. It publishes `Nabbo-arm64.dmg` and its SHA-256 checksum to GitHub Releases. The download button follows the latest release automatically.
