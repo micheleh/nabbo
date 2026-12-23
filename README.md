@@ -8,6 +8,8 @@ A native clipboard manager for macOS 26 or later. Find text, links, images and f
 
 **Apple Silicon · macOS 26 or later** · [Release notes and SHA-256 checksum](https://github.com/micheleh/nabbo/releases/latest)
 
+Nabbo is provided as is, without warranty. See the [MIT License](LICENSE) for the terms and limits of liability.
+
 ## Get started
 
 1. Open the disk image and drag **Nabbo** into Applications. If you already use Nabbo, quit it first and replace the app in its existing location.
