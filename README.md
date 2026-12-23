@@ -88,6 +88,8 @@ swift run nabbo-check import           # read-only CopyQ trial, prints counts an
 
 `swift test` keeps test windows transparent and lets clicks pass through. It skips two button tests that require keyboard focus. To see the windows and run every test, use `NABBO_VISIBLE_TESTS=1 swift test`. The release workflow runs the full suite.
 
+Run `swift test --filter SecurityTests` to check history directory permissions, encrypted attachments, rejection of modified files, hidden file paths in search and signed update settings. These tests use temporary histories and generated keys. [GitHub Actions](.github/workflows/tests.yml) runs the default suite, including these checks, on pull requests and pushes to `main`.
+
 ## Publish a release
 
 Before tagging, edit [WhatsNew.swift](Sources/NabboUI/WhatsNew.swift). Move the previous release’s highlights into `history` with its version, newest first, and write the new highlights in `current`. The app gets the new version number from the tag.
