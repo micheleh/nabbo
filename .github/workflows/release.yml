@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # CFBundleVersion uses the commit count.
+          persist-credentials: false
+
+      - name: Test
+        run: swift test
+
+      - name: Package for Apple Silicon
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          VERSION="$version" scripts/package-app.sh
+          cd dist
+          shasum -a 256 -c "Nabbo-$version-arm64.dmg.sha256"
+          # Keep the README download URL stable across releases.
+          mv "Nabbo-$version-arm64.dmg" Nabbo-arm64.dmg
+          shasum -a 256 Nabbo-arm64.dmg > Nabbo-arm64.dmg.sha256
+
+      - name: Publish installer and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Nabbo ${GITHUB_REF_NAME#v}" --generate-notes \
+            --notes 'Download **Nabbo-arm64.dmg** for Apple Silicon Macs running macOS 26 or later. Drag Nabbo to Applications, open it and choose **Start Saving Clips**.
+
+          This build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.' \
+            dist/Nabbo-arm64.dmg dist/Nabbo-arm64.dmg.sha256

@@ -4,12 +4,17 @@
 
 A native clipboard manager for macOS 26 or later. Find text, links, images and files in one searchable list. Pin frequently used clips at the top and give each clip as many tags as you like.
 
+[![Download Nabbo for macOS](docs/download.svg)](https://github.com/micheleh/nabbo/releases/latest/download/Nabbo-arm64.dmg)
+
+**Apple Silicon · macOS 26 or later** · [Release notes and SHA-256 checksum](https://github.com/micheleh/nabbo/releases/latest)
+
 ## Get started
 
 1. Open the disk image and drag **Nabbo** into Applications. If you already use Nabbo, quit it first and replace the app in its existing location.
-2. Open Nabbo. On first launch, choose whether to import from CopyQ, then click **Start Saving Clips**. Quitting the welcome screen leaves recording off.
-3. Copy something and allow clipboard access when macOS asks. Nabbo starts with new copies and skips anything already on the clipboard.
-4. Press **Control + backtick** (⌃\`) or use Nabbo’s menu bar icon. Search, select a clip and press **Return**. Press **⌘V** in the destination app to paste.
+2. Open Nabbo from Applications. The app is ad hoc signed and Apple hasn't notarized it. If macOS can't verify the developer, [review Apple's guidance](https://support.apple.com/en-us/102445). Only if you trust the download, go to **System Settings → Privacy & Security → Open Anyway**.
+3. On first launch, choose whether to import from CopyQ, then click **Start Saving Clips**. Quitting the welcome screen leaves recording off.
+4. Copy something and allow clipboard access when macOS asks. Nabbo starts with new copies and skips anything already on the clipboard.
+5. Press **Control + backtick** (⌃\`) or use Nabbo’s menu bar icon. Search, select a clip and press **Return**. Press **⌘V** in the destination app to paste.
 
 You can change the shortcut, start Nabbo at login and adjust the clip limit in Settings. Existing users keep their history and preferences and skip the welcome screen.
 
@@ -66,4 +71,13 @@ swift run nabbo-check snapshot /tmp/nabbo-previews  # synthetic data
 swift run nabbo-check import           # read-only CopyQ trial, prints counts and checks only
 ```
 
-The disk image is for local installation. The packaging script does not submit anything for Apple notarization or publish releases.
+## Publish a release
+
+Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.1 from the current commit, run
+
+```sh
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+The [release workflow](.github/workflows/release.yml) runs the tests, sets the app version from the tag, then builds and verifies the Apple Silicon disk image. It publishes `Nabbo-arm64.dmg` and its SHA-256 checksum to GitHub Releases. The download button follows the latest release automatically.
