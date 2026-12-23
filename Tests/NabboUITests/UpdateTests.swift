@@ -4,6 +4,43 @@ import Testing
 @testable import NabboUI
 
 struct UpdateTests {
+    @Test func whatsNewSkipsSetupAndOpensOncePerUpgrade() throws {
+        let suite = "nabbo-test-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func launch(_ version: String?, firstLaunch: Bool = false) -> Bool {
+            WhatsNew.recordLaunch(version: version, firstLaunch: firstLaunch, defaults: defaults)
+        }
+
+        #expect(!launch("0.2.8", firstLaunch: true))
+        #expect(!launch("0.2.8"))
+        #expect(launch("0.2.9"))
+        #expect(!launch("0.2.9"))
+        #expect(launch("0.2.10"))
+        #expect(!launch("0.2.9"))
+        #expect(!launch("0.2.10"))
+        #expect(launch("1.0.0"))
+    }
+
+    @Test func whatsNewRecognizesAnExistingInstallWithoutVersionHistory() throws {
+        let suite = "nabbo-test-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(!WhatsNew.recordLaunch(version: nil, firstLaunch: false, defaults: defaults))
+        #expect(WhatsNew.recordLaunch(version: "0.2.4", firstLaunch: false, defaults: defaults))
+        #expect(!WhatsNew.recordLaunch(version: "0.2.4", firstLaunch: false, defaults: defaults))
+    }
+
+    @Test func releaseNotesStartWithTheInstalledVersionAndExcludeNewerChanges() {
+        let releases = WhatsNew.releases(for: "99.0.0")
+        #expect(releases.first?.version == "99.0.0")
+        #expect(releases.allSatisfy { !$0.features.isEmpty })
+        for (newer, older) in zip(releases, releases.dropFirst()) {
+            #expect(newer.version.compare(older.version, options: .numeric) == .orderedDescending)
+        }
+        #expect(WhatsNew.releases(for: "0.2.3").map(\.version) == ["0.2.3", "0.2.2"])
+    }
+
     @Test func updateOptionsAndManualChecks() throws {
         // Use the real release defaults with a throwaway preferences domain.
         let id = "app.nabbo.tests.\(UUID().uuidString)"

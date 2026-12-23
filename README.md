@@ -20,6 +20,8 @@ You can change the shortcut, start Nabbo at login and adjust the clip limit in S
 
 ### Updates
 
+**What’s New** opens once after each update. To read the release notes again, choose **What’s New** from the menu bar or **Settings → Updates**. The notes are available offline.
+
 Choose **Check for Updates…** from the menu bar or **Settings → Updates → Check Now** at any time, even with automatic updates off.
 
 Both switches in **Settings → Updates** start on.
@@ -85,6 +87,8 @@ swift run nabbo-check import           # read-only CopyQ trial, prints counts an
 `swift test` keeps test windows transparent and lets clicks pass through. It skips two button tests that require keyboard focus. To see the windows and run every test, use `NABBO_VISIBLE_TESTS=1 swift test`. The release workflow runs the full suite.
 
 ## Publish a release
+
+Before tagging, edit [WhatsNew.swift](Sources/NabboUI/WhatsNew.swift). Move the previous release’s highlights into `history` with its version, newest first, and write the new highlights in `current`. The app gets the new version number from the tag.
 
 Push a new `vMAJOR.MINOR.PATCH` tag on the commit you want to release. For example, to publish 0.2.3 from the current commit, run
 

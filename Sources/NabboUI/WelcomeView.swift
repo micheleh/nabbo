@@ -16,12 +16,12 @@ struct WelcomeView: View {
             }
             .padding(.bottom, 22)
             VStack(alignment: .leading, spacing: 16) {
-                row("keyboard", "Find a clip with \(shortcut.display)",
-                    "Choose a clip and press Return to copy it. Press ⌘V to paste, or enable automatic pasting in Settings.")
-                row("lock.shield", "Saved on this Mac",
-                    "Nabbo encrypts your last 500 clips and keeps pinned and tagged clips until you delete them.")
-                row("eye.slash", "Passwords can be saved too",
-                    "Masking can miss secrets. Pause recording from the menu bar icon before copying sensitive text.")
+                FeatureRow("keyboard", "Find a clip with \(shortcut.display)",
+                           "Choose a clip and press Return to copy it. Press ⌘V to paste, or enable automatic pasting in Settings.")
+                FeatureRow("lock.shield", "Saved on this Mac",
+                           "Nabbo encrypts your last 500 clips and keeps pinned and tagged clips until you delete them.")
+                FeatureRow("eye.slash", "Passwords can be saved too",
+                           "Masking can miss secrets. Pause recording from the menu bar icon before copying sensitive text.")
             }
             Text("Allow clipboard access when macOS asks.")
                 .foregroundStyle(.secondary).font(.callout)
@@ -44,8 +44,20 @@ struct WelcomeView: View {
         .padding(.horizontal, 32).padding(.vertical, 26)
         .frame(width: 466).fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func row(_ symbol: String, _ title: String, _ detail: String) -> some View {
+struct FeatureRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    init(_ symbol: String, _ title: String, _ detail: String) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+    }
+
+    var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: symbol).font(.system(size: 21, weight: .medium))
                 .foregroundStyle(.indigo).frame(width: 30, height: 24).accessibilityHidden(true)

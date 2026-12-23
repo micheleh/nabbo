@@ -2,6 +2,7 @@ import Sparkle
 import SwiftUI
 
 final class Updates: NSObject, SPUStandardUserDriverDelegate {
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private var controller: SPUStandardUpdaterController?
     private let menuItem = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
     var preferences: UpdatePreferences { UpdatePreferences(updater: controller?.updater) }
@@ -52,11 +53,12 @@ final class UpdatePreferences: ObservableObject {
 
 struct UpdateSettings: View {
     @ObservedObject var updates: UpdatePreferences
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    let openWhatsNew: () -> Void
 
     var body: some View {
         Section("Updates") {
-            LabeledContent(version.map { "Nabbo \($0)" } ?? "Nabbo") {
+            LabeledContent(Updates.version.map { "Nabbo \($0)" } ?? "Nabbo") {
+                Button("What’s New", action: openWhatsNew)
                 Button("Check Now", action: updates.checkNow).disabled(!updates.canCheck)
             }
             Toggle("Check for updates automatically", isOn: Binding(get: { updates.checks }, set: updates.setChecks))

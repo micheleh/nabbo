@@ -49,6 +49,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var panel: PopupPanel!
     private var settings: NSWindow?
     private var welcome: NSWindow?
+    private var whatsNew: NSWindow?
     private let pauseItem = NSMenuItem(title: "", action: #selector(togglePause), keyEquivalent: "")
     private var registered = false
     private var statusItem: NSStatusItem!
@@ -61,14 +62,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             let view = WelcomeView(shortcut: shortcut, start: { [weak self] importAll in
                 self?.start(firstLaunch: true, importAll: importAll)
             }, quit: { NSApp.terminate(nil) })
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Welcome to Nabbo"
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.center()
+            let window = makeWindow(title: "Welcome to Nabbo", content: view)
             welcome = window
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
@@ -81,8 +75,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         !hasHistory && !defaults.bool(forKey: "didStart")
     }
 
+    private func makeWindow(title: String, content: some View) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        window.title = title
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        return window
+    }
+
     public func windowWillClose(_ notification: Notification) {
         if let welcome, notification.object as? NSWindow === welcome { NSApp.terminate(nil) }
+        if let whatsNew, notification.object as? NSWindow === whatsNew { self.whatsNew = nil }
     }
 
     private func start(firstLaunch: Bool, importAll: Bool) {
@@ -109,6 +116,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         hotKey.action = { [weak self] in self?.toggle() }
         registered = hotKey.register(shortcut)
         log("started: \(library.history.clips.count) clips, shortcut \(shortcut.display) \(registered ? "ready" : "taken"), may paste \(Clipboard.mayPaste), clipboard access \(NSPasteboard.general.accessBehavior.rawValue)")
+        if WhatsNew.recordLaunch(version: Updates.version, firstLaunch: firstLaunch, defaults: .standard) {
+            openWhatsNew()
+        }
         if !registered || importAll { presentSettings(importAll: importAll) }
         else if firstLaunch { show() }
     }
@@ -218,6 +228,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "About Nabbo", action: #selector(about), keyEquivalent: "")
+        menu.addItem(withTitle: "What’s New", action: #selector(openWhatsNew), keyEquivalent: "")
         updates.start(in: menu)
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
@@ -231,6 +242,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         NSApp.orderFrontStandardAboutPanel(nil)
     }
 
+    @objc private func openWhatsNew() {
+        hide()
+        if whatsNew == nil {
+            let view = WhatsNewView(releases: WhatsNew.releases(for: Updates.version)) { [weak self] in
+                self?.whatsNew?.close()
+            }
+            whatsNew = makeWindow(title: "What’s New in Nabbo", content: view)
+        }
+        NSApp.activate()
+        whatsNew?.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func openSettings() { presentSettings(importAll: false) }
 
     private func presentSettings(importAll: Bool) {
@@ -238,6 +261,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if settings == nil {
             let view = SettingsView(library: library, clipboard: clipboard, updates: updates.preferences, limit: library.history.limit,
                                     shortcut: shortcut, shortcutTaken: !registered, importOnOpen: importAll,
+                                    openWhatsNew: { [weak self] in self?.openWhatsNew() },
                                     togglePause: { [weak self] in self?.togglePause() }, setShortcut: { [weak self] new in
                 guard let self else { return false }
                 guard hotKey.register(new) else { registered = hotKey.register(shortcut); return false }

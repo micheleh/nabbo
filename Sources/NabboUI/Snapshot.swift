@@ -10,6 +10,9 @@ public enum Snapshot {
         let welcome = WelcomeView(shortcut: .standard, start: { _ in }, quit: {})
         try await draw(welcome, dark: false, to: folder.appending(path: "welcome.png"))
         try await draw(welcome, dark: true, to: folder.appending(path: "welcome-dark.png"))
+        let whatsNew = WhatsNewView(releases: WhatsNew.releases(for: nil), close: {})
+        try await draw(whatsNew, dark: false, to: folder.appending(path: "whats-new.png"))
+        try await draw(whatsNew, dark: true, to: folder.appending(path: "whats-new-dark.png"))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let clipboard = Clipboard(library: library, board: board)
@@ -56,7 +59,8 @@ public enum Snapshot {
         model.editTags(library.history.clips[0])
         try await draw(popup, dark: false, to: folder.appending(path: "tags.png"))
         let settings = SettingsView(library: library, clipboard: clipboard, updates: UpdatePreferences(updater: nil), limit: 500, shortcut: .standard,
-                                    shortcutTaken: false, importOnOpen: false, togglePause: {}, setShortcut: { _ in true }, recording: { _ in })
+                                    shortcutTaken: false, importOnOpen: false, openWhatsNew: {}, togglePause: {},
+                                    setShortcut: { _ in true }, recording: { _ in })
         try await draw(settings, dark: false, to: folder.appending(path: "settings.png"))
         // Opening with many pinned clips must land on the newest recent one.
         library.change { h in _ = h.merge((1...31).map { Clip(content: ClipContent(text: "Pinned clip \($0)"), pinned: true) }) }

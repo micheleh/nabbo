@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State var shortcut: Shortcut
     @State var shortcutTaken: Bool
     @State var importOnOpen: Bool
+    let openWhatsNew: () -> Void
     let togglePause: () -> Void
     /// Registers a new shortcut. Returns false if it's taken.
     let setShortcut: (Shortcut) -> Bool
@@ -63,7 +64,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            UpdateSettings(updates: updates)
+            UpdateSettings(updates: updates, openWhatsNew: openWhatsNew)
             Section("CopyQ") {
                 LabeledContent {
                     if importing {
