@@ -25,6 +25,7 @@ swiftc -target "$(uname -m)-apple-macosx26.0" Sources/NabboUI/NabboIcon.swift sc
 iconutil -c icns "$STAGE/Nabbo.iconset" -o "$APP/Contents/Resources/Nabbo.icns"
 cp "$BIN/Nabbo" "$APP/Contents/MacOS/"
 ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+cp LICENSE "$APP/Contents/Resources/Nabbo-LICENSE.txt"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE.txt"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" App/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
