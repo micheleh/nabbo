@@ -237,9 +237,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         statusItem.menu = menu
     }
 
+    static var aboutCredits: NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        return NSAttributedString(string: "View Nabbo on GitHub", attributes: [
+            .link: URL(string: "https://github.com/micheleh/nabbo")!,
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+            .paragraphStyle: paragraph
+        ])
+    }
+
     @objc private func about() {
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: Self.aboutCredits])
     }
 
     @objc private func openWhatsNew() {
