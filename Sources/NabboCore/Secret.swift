@@ -26,6 +26,7 @@ public enum Secret {
         "SG\\.[\\w-]{16,}\\.[\\w-]{16,}",                             // SendGrid
         "hf_[A-Za-z0-9]{30,}",                                        // Hugging Face
         "eyJ[\\w-]{10,}\\.eyJ[\\w-]{10,}",                            // JSON Web Token
+        "11[0-9a-f]{32}(?![A-Za-z0-9])",                              // Jenkins: two digits longer than an MD5
     ].joined(separator: "|") + ")"
         + "|-----BEGIN [A-Z0-9 ]*PRIVATE KEY"
         // Links that carry a password or a token.

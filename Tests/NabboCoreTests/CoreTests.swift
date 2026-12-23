@@ -77,6 +77,7 @@ private let fakeKeys = [
     "AIza" + String(repeating: "EXAMPLE", count: 5), "npm_" + String(repeating: "EXAMPLE00", count: 4), "hf_" + String(repeating: "EXAMPLE", count: 5),
     "SG." + "EXAMPLEEXAMPLE00." + "EXAMPLEEXAMPLE00", "eyJ" + "EXAMPLEEXAMPLE." + "eyJ" + "EXAMPLEEXAMPLE.EXAMPLE",
     "https://hooks.slack.com/services/" + "T000/B000/EXAMPLE",
+    "11" + String(repeating: "e0", count: 16),
 ]
 
 @Test(arguments: fakeKeys + [
@@ -104,6 +105,8 @@ private let fakeKeys = [
     "/Users/me/Library/Developer/Xcode/DerivedData/Nabbo-a1b2c3d4e5f6g7h8/Build", "~/Projects/nabbo", "Sources/NabboCore/Clip.swift",
     "C:\\Users\\me\\file1", "IMG_20240101_123456.jpg", "e4XaM7pLe9Fk2Ab8Qz3T.png",
     "6F9619FF-8B86-D011-B42D-00C04FC964FF", "6f9619ff8b86d011b42d00c04fc964ff",
+    // Hashes that start like a Jenkins token, but are shorter or longer.
+    "11" + String(repeating: "e0", count: 15), "11" + String(repeating: "e0", count: 19), "11" + String(repeating: "e0", count: 31),
     "4510b0b", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "README.md#L10", "Page1.html?x=1", "Search1?q=Ab", "React@18.2.0", "Logo@2x", "AppIcon1@2x", "Jo1@Example.online", "CUnsignedInt32*",
     "Issue#123", "Meeting@10am", "#1D9e75aF", "#1D9E75", "#1D9E75FF", "0xDEADBEEF12345678", "applicationDidFinishLaunchingWithOptions", "convertUTF8ToBase64String",
