@@ -20,8 +20,18 @@ enum WhatsNew {
     // The release tag supplies the current version. Move these highlights into
     // history when writing the next update.
     static let current = [
+        FeatureRow("eye.slash", "Choose whether to save passwords",
+                   "Nabbo now skips copies marked confidential or from recognized password managers by default. Allow them in Settings → Privacy. Your saved clips stay available."),
+        FeatureRow("hand.raised", "Resume with new copies",
+                   "If you turn off clipboard access, Nabbo discards pending reads. When you restore access, recording resumes with new copies."),
+        FeatureRow("externaldrive", "Retry a failed save",
+                   "If Nabbo can’t save your changes, retry from the popup or before quitting."),
+        FeatureRow("lock.shield", "Reopen your history safely",
+                   "If your history won’t open, Nabbo leaves the saved files intact and lets you retry after restoring access or a backup."),
         FeatureRow("sparkles", "Catch up on changes",
-                   "What’s New opens once after each update. To read it again, choose What’s New from Nabbo’s menu bar icon.")
+                   "What’s New opens once after each update. To read it again, choose What’s New from Nabbo’s menu bar icon."),
+        FeatureRow("link", "Find Nabbo on GitHub",
+                   "Choose About Nabbo from the menu bar to visit the project on GitHub.")
     ]
 
     static let history = [

@@ -7,6 +7,10 @@ import Security
 public struct Store: Sendable {
     public let folder: URL
     private let key: SymmetricKey
+    // Tests can fail an individual encrypted write without filling a real disk.
+    var writeEncrypted: @Sendable (Data, URL) throws -> Void = { data, url in
+        try data.write(to: url, options: .atomic)
+    }
     private var index: URL { folder.appending(path: "index.nabbo") }
     private var payloads: URL { folder.appending(path: "payloads") }
 
@@ -24,7 +28,15 @@ public struct Store: Sendable {
     }
 
     public static func hasHistory(in folder: URL) -> Bool {
-        FileManager.default.fileExists(atPath: folder.appending(path: "index.nabbo").path(percentEncoded: false))
+        // A permissions error must never authorize creating a replacement key or index.
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: folder.appending(path: "index.nabbo").path(percentEncoded: false))
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        } catch {
+            return true
+        }
     }
 
     /// Throws if a saved history can't be decrypted, so it's never replaced by an empty one.
@@ -70,7 +82,7 @@ public struct Store: Sendable {
 
     private func write(_ data: Data, to url: URL) throws {
         let sealed = try AES.GCM.seal(data, using: key).combined!
-        try sealed.write(to: url, options: .atomic)
+        try writeEncrypted(sealed, url)
     }
 
     private func open(_ data: Data) throws -> Data {

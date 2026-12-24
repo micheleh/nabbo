@@ -508,21 +508,6 @@ import Testing
         #expect(m.selected?.text == "P" && pastes == 0)
     }
 
-    @Test func concealedClipsAreSavedButMasked() throws {
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let board = NSPasteboard(name: .init("nabbo-test-\(UUID().uuidString)"))
-        defer { board.releaseGlobally() }
-        board.clearContents()
-        board.setString("correct horse", forType: .string)
-        #expect(!Clipboard.read(board).concealed)
-        board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
-        let content = Clipboard.read(board)
-        #expect(content == ClipContent(text: "correct horse", concealed: true))
-        let m = try model([])
-        m.library.add(content, source: nil)
-        #expect(m.clips.map(\.text) == ["correct horse"] && m.clips[0].hidden)
-    }
-
     private var payloads: [String] {
         (try? FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "payloads").path())) ?? []
     }

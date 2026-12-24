@@ -20,8 +20,8 @@ struct WelcomeView: View {
                            "Choose a clip and press Return to copy it. Press ⌘V to paste, or enable automatic pasting in Settings.")
                 FeatureRow("lock.shield", "Saved on this Mac",
                            "Nabbo encrypts your last 500 clips and keeps pinned and tagged clips until you delete them.")
-                FeatureRow("eye.slash", "Passwords can be saved too",
-                           "Masking can miss secrets. Pause recording from the menu bar icon before copying sensitive text.")
+                FeatureRow("eye.slash", "Some passwords can still be saved",
+                           "Nabbo skips marked copies and recognized password managers unless you opt in under Settings → Privacy. Pause recording for other secrets.")
             }
             Text("Allow clipboard access when macOS asks.")
                 .foregroundStyle(.secondary).font(.callout)

@@ -15,6 +15,8 @@ public final class Library {
     @ObservationIgnored var undoTime = Duration.seconds(5 * 60)
     @ObservationIgnored let store: Store
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var dirty = false
+    @ObservationIgnored private var unsavedPayloads: [UUID: ClipContent] = [:]
     @ObservationIgnored private var pendingRemoval: Set<UUID> = []
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
 
@@ -37,9 +39,12 @@ public final class Library {
     public func change(_ body: (inout History) -> Void) {
         let before = Set(history.clips.map(\.id))
         body(&history)
+        dirty = true
         let undoable = Set(deletions.map(\.clip.id))
         let removed = before.subtracting(history.clips.map(\.id)).subtracting(undoable)
         pendingSave?.cancel()
+        // A full disk can persist across many captures. Don't retain evicted images in memory.
+        for id in removed { unsavedPayloads[id] = nil }
         pendingRemoval.formUnion(removed)
         if removed.contains(where: store.hasPayload) {
             saveNow()
@@ -52,6 +57,7 @@ public final class Library {
     }
 
     private func erase(_ id: UUID) {
+        unsavedPayloads[id] = nil
         store.deletePayload(id)
         thumbnails.removeObject(forKey: id as NSUUID)
     }
@@ -79,19 +85,41 @@ public final class Library {
     }
 
     /// Saves, and removes deleted clips for good. For quitting.
-    func finish() {
-        pendingSave?.cancel()
-        pendingRemoval.formUnion(deletions.map(\.clip.id))
-        deletions = []
-        saveNow()
+    @discardableResult
+    func finish() -> Bool {
+        if dirty && !saveNow() { return false }
+        for deletion in deletions { erase(deletion.clip.id) }
+        deletions.removeAll()
+        return true
     }
 
-    public func saveNow() {
+    @discardableResult
+    public func saveNow() -> Bool {
+        pendingSave?.cancel()
         do {
-            try store.save(history.clips)
+            try commit(history.clips)
             removeObsoletePayloads()
-            saveError = nil
-        } catch { saveError = error.localizedDescription }
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Never publish an index that references a failed attachment write.
+    /// Clear and import must also retry any unsaved attachments they retain.
+    private func commit(_ clips: [Clip]) throws {
+        if !unsavedPayloads.isEmpty {
+            for clip in clips {
+                guard let content = unsavedPayloads[clip.id] else { continue }
+                try store.savePayload(content, id: clip.id)
+                unsavedPayloads[clip.id] = nil
+            }
+        }
+        try store.save(clips)
+        pendingSave?.cancel()
+        dirty = false
+        saveError = nil
     }
 
     /// Only discard payloads once the on-disk index no longer depends on them.
@@ -103,14 +131,12 @@ public final class Library {
     /// Commit first so a failed write leaves the list and its undo stack intact.
     func clearHistory(includingProtected: Bool) throws {
         let kept = history.clips.filter { !includingProtected && ($0.pinned || !$0.tags.isEmpty) }
-        try store.save(kept)
-        pendingSave?.cancel()
+        try commit(kept)
         pendingRemoval.formUnion(Set(history.clips.map(\.id)).subtracting(kept.map(\.id)))
         pendingRemoval.formUnion(deletions.map(\.clip.id))
         history = History(clips: kept, limit: history.limit)
         deletions.removeAll()
         removeObsoletePayloads()
-        saveError = nil
     }
 
     public func add(_ content: ClipContent, source: String?) {
@@ -118,21 +144,27 @@ public final class Library {
         let clip = Clip(content: content, source: source)
         let existing = history.clips.first { $0.fingerprint == clip.fingerprint }
         if content.needsPayload, existing == nil {
-            do { try store.savePayload(content, id: clip.id) } catch { saveError = error.localizedDescription; return }
+            do { try store.savePayload(content, id: clip.id) }
+            catch {
+                unsavedPayloads[clip.id] = content
+                saveError = error.localizedDescription
+            }
         }
         change { $0.add(clip) }
         lastCopy = (event: clip.id, clipID: existing?.id ?? clip.id)
     }
 
     public func content(of clip: Clip) -> ClipContent {
-        (try? store.loadPayload(clip.id)) ?? ClipContent(text: clip.text.isEmpty ? nil : clip.text, files: clip.files)
+        unsavedPayloads[clip.id] ?? (try? store.loadPayload(clip.id)) ??
+            ClipContent(text: clip.text.isEmpty ? nil : clip.text, files: clip.files)
     }
 
     func thumbnail(of clip: Clip) async -> NSImage? {
         if let image = thumbnails.object(forKey: clip.id as NSUUID) { return image }
         let store = store, id = clip.id
+        let pendingImage = unsavedPayloads[id]?.png
         let loaded = await Task.detached { () -> (CGImage, NSSize)? in
-            guard let png = try? store.loadPayload(id).png,
+            guard let png = pendingImage ?? (try? store.loadPayload(id).png),
                   let source = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
             guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 960,
@@ -178,11 +210,9 @@ public final class Library {
             let kept = Set(history.clips.map(\.id))
             for clip in incoming where !kept.contains(clip.id) { store.deletePayload(clip.id) }
         }
-        try store.save(merged.clips)
-        pendingSave?.cancel()
+        try commit(merged.clips)
         history = merged
         removeObsoletePayloads()
-        saveError = nil
         var parts = [result.added == 1 ? "1 clip imported." : "\(result.added) clips imported."]
         if result.merged > 0 { parts.append(result.merged == 1 ? "1 duplicate merged." : "\(result.merged) duplicates merged.") }
         if unsupported > 0 { parts.append("\(unsupported) couldn't be read.") }

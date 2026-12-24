@@ -64,6 +64,16 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Privacy") {
+                Toggle(isOn: Binding(get: { clipboard.allowSavingPasswords },
+                                     set: { clipboard.allowSavingPasswords = $0 })) {
+                    Text("Allow saving passwords and confidential copies")
+                    Text(clipboard.allowSavingPasswords
+                         ? "Nabbo saves copies marked confidential or from recognized password managers. New sensitive clips are encrypted and masked by default."
+                         : "Nabbo skips copies marked confidential or from recognized password managers. Other passwords can still be saved.")
+                    Text("Only affects new copies. Saved clips and CopyQ imports stay unchanged.")
+                }
+            }
             UpdateSettings(updates: updates, openWhatsNew: openWhatsNew)
             Section("CopyQ") {
                 LabeledContent {
@@ -78,7 +88,7 @@ struct SettingsView: View {
                         .foregroundStyle(importFailed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 }
             }
-            Section("History & Privacy") {
+            Section("History") {
                 LabeledContent {
                     Button(clipboard.paused ? "Resume" : "Pause", action: togglePause)
                 } label: {
@@ -87,7 +97,7 @@ struct SettingsView: View {
                         Text("Allow clipboard access for Nabbo in System Settings under Privacy & Security.").foregroundStyle(.orange)
                     } else {
                         Text(clipboard.paused ? "Copies made while paused won’t be saved, even after a restart." :
-                            "History is encrypted on this Mac. Passwords can be saved, even when their values are hidden.")
+                            "History is encrypted on this Mac. Pause before copying sensitive information.")
                     }
                 }
                 TextField(value: $limit, format: .number.grouping(.never)) {

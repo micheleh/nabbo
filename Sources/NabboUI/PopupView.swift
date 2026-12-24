@@ -134,7 +134,9 @@ public struct PopupView: View {
     private func footer(empty: Bool) -> some View {
         HStack(spacing: 14) {
             if let error = model.library.saveError {
-                Label("Couldn't save: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                Label("Changes not saved. \(error)", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).help(error)
+                Button("Retry") { model.library.saveNow() }.buttonStyle(.link).fixedSize()
             } else if model.copyFailed {
                 Text("Couldn’t copy this clip. Try another one.").foregroundStyle(.red)
             } else if model.showsUndoHint {

@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
-import NabboCore
+@testable import NabboCore
+import Synchronization
 import Testing
 @testable import NabboUI
 
@@ -15,6 +16,136 @@ import Testing
 
     private func library() throws -> Library {
         try Library(store: Store(folder: folder, key: SymmetricKey(size: .bits256)), limit: 500)
+    }
+
+    // Fail either stage of a commit, including writes on the background import task.
+    private nonisolated final class WriteFailures: Sendable {
+        enum Target { case payload, index }
+        let target = Mutex<Target?>(nil)
+
+        func write(_ data: Data, to url: URL) throws {
+            let index = url.lastPathComponent == "index.nabbo"
+            switch target.withLock({ $0 }) {
+            case .index where index: throw CocoaError(.fileWriteNoPermission)
+            case .payload where !index: throw CocoaError(.fileWriteOutOfSpace)
+            default: try data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    @Test func failedOpenNeverReplacesIndexOrCleansUpAttachments() throws {
+        defer { cleanUp() }
+        let key = SymmetricKey(size: .bits256)
+        let store = try Store(folder: folder, key: key)
+        let wrong = try Store(folder: folder, key: SymmetricKey(size: .bits256))
+        let password = ClipContent(text: "private", html: Data([1, 2]), concealed: true)
+        let clip = Clip(content: password, tags: ["keep"], pinned: true)
+        try store.savePayload(password, id: clip.id)
+        try store.save([clip])
+        let index = folder.appending(path: "index.nabbo")
+        let attachment = folder.appending(path: "payloads/\(clip.id)")
+        let original = try Data(contentsOf: index)
+        let bytes = try Data(contentsOf: attachment)
+        let invalidJSON = try #require(AES.GCM.seal(Data("bad json".utf8), using: key).combined)
+        for damaged in [original, Data(original.prefix(8)), invalidJSON] {
+            try damaged.write(to: index)
+            let failed = AppDelegate.openLibrary {
+                try Library(store: damaged == original ? wrong : store, limit: 500)
+            } retry: { _ in false }
+            #expect(failed == nil)
+            let reply = AppDelegate.terminationReply(for: failed) {
+                Issue.record("Quit tried to save a library that never opened")
+                return .alertSecondButtonReturn
+            }
+            #expect(reply == .terminateNow)
+            #expect(try Data(contentsOf: index) == damaged)
+            #expect(try Data(contentsOf: attachment) == bytes)
+        }
+        var attempts = 0
+        let recovered = AppDelegate.openLibrary {
+            attempts += 1
+            if attempts == 2 { try original.write(to: index) }
+            return try Library(store: store, limit: 500)
+        } retry: { _ in attempts == 1 }
+        #expect(attempts == 2)
+        #expect(recovered?.history.clips == [clip])
+        #expect(recovered?.finish() == true)
+        #expect(try Data(contentsOf: index) == original)
+        #expect(try Data(contentsOf: attachment) == bytes)
+    }
+
+    @Test func failedCaptureClearAndQuitKeepLastCommitUntilRetry() throws {
+        defer { cleanUp() }
+        let failures = WriteFailures()
+        var store = try Store(folder: folder, key: SymmetricKey(size: .bits256))
+        store.writeEncrypted = failures.write
+        let library = try Library(store: store, limit: 500)
+        library.add(ClipContent(text: "password", html: Data([1]), concealed: true), source: nil)
+        library.add(ClipContent(png: Data([2])), source: nil)
+        try #require(library.saveNow())
+        let original = library.history.clips
+        let index = folder.appending(path: "index.nabbo")
+        let committed = try Data(contentsOf: index)
+        failures.target.withLock { $0 = .payload }
+        let incoming = ClipContent(text: "new", rtf: Data([3]))
+        library.add(incoming, source: nil)
+        let pending = try #require(library.history.newestRecent)
+        #expect(library.saveError != nil && !store.hasPayload(pending.id))
+        #expect(library.content(of: pending) == incoming)
+        #expect(!library.saveNow())
+        #expect(try Data(contentsOf: index) == committed)
+        failures.target.withLock { $0 = .index }
+        library.delete(original[0].id)
+        #expect(throws: CocoaError.self) { try library.clearHistory(includingProtected: true) }
+        let canceled = AppDelegate.terminationReply(for: library) { .alertSecondButtonReturn }
+        #expect(canceled == .terminateCancel)
+        #expect(library.saveError != nil)
+        #expect(try Data(contentsOf: index) == committed)
+        #expect(original.allSatisfy { store.hasPayload($0.id) })
+        #expect(library.undoDelete() == original[0].id)
+        #expect(library.history.clips == [pending] + original)
+        var retries = 0
+        let quit = AppDelegate.terminationReply(for: library) {
+            retries += 1
+            failures.target.withLock { $0 = nil }
+            return retries == 1 ? .alertFirstButtonReturn : .alertSecondButtonReturn
+        }
+        #expect(quit == .terminateNow && retries == 1)
+        #expect(library.saveError == nil)
+        #expect(try store.load() == [pending] + original)
+        #expect(try store.loadPayload(pending.id) == incoming)
+        #expect(try store.loadPayload(original[1].id).html == Data([1]))
+    }
+
+    @Test func failedImportRemovesOnlyStagedFilesAndCanRetry() async throws {
+        defer { cleanUp() }
+        let failures = WriteFailures()
+        var store = try Store(folder: folder, key: SymmetricKey(size: .bits256))
+        store.writeEncrypted = failures.write
+        let library = try Library(store: store, limit: 1)
+        let app = try makeCopyQ(small: true)
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        library.add(ClipContent(text: "old", rtf: Data([1]), concealed: true), source: nil)
+        try #require(library.saveNow())
+        let old = try #require(library.history.newestRecent)
+        for target in [WriteFailures.Target.payload, .index] {
+            failures.target.withLock { $0 = target }
+            do {
+                _ = try await library.importFromCopyQ(app: app, defaults: defaults) { _, _ in }
+                Issue.record("Import succeeded despite a failed write")
+            } catch let error as CocoaError {
+                #expect(error.code == (target == .payload ? .fileWriteOutOfSpace : .fileWriteNoPermission))
+            }
+            #expect(library.history.clips == [old] && library.history.limit == 1)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "payloads").path()) == [old.id.uuidString])
+            #expect(try store.load() == [old])
+            #expect(defaults.object(forKey: "limit") == nil)
+        }
+        failures.target.withLock { $0 = nil }
+        _ = try await library.importFromCopyQ(app: app, defaults: defaults) { _, _ in }
+        #expect(library.history.clips.contains(old))
+        #expect(try store.load() == library.history.clips)
+        #expect(library.history.limit > 1)
     }
 
     @Test func controlBacktickIsTheDefaultUnlessCustomized() throws {
@@ -160,13 +291,14 @@ import Testing
     }
 
     /// Stand-in for the CopyQ executable. No real clipboard or CopyQ history is read.
-    private func makeCopyQ(failSecondTab: Bool = false) throws -> URL {
+    private func makeCopyQ(failSecondTab: Bool = false, small: Bool = false) throws -> URL {
         let app = folder.appending(path: "CopyQ.app")
         let bin = app.appending(path: "Contents/MacOS")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let tool = bin.appending(path: "CopyQ")
-        for start in stride(from: 0, to: 501, by: 25) {
-            let rows = (start..<min(start + 25, 501)).map {
+        let count = small ? 2 : 501
+        for start in stride(from: 0, to: count, by: 25) {
+            let rows = (start..<min(start + 25, count)).map {
                 ["text/plain": Data("item \($0)".utf8).base64EncodedString(), "text/html": "YQ=="]
             }
             try JSONEncoder().encode(rows).write(to: bin.appending(path: "\(start).json"))
@@ -174,7 +306,7 @@ import Testing
         let script = #"""
         #!/bin/sh
         case "$2" in
-          *'var names=tab()'*) echo '[{"name":"QQ==","count":501},{"name":"Qg==","count":3}]' ;;
+          *'var names=tab()'*) echo '[{"name":"QQ==","count":\#(count)},{"name":"Qg==","count":3}]' ;;
           *'fromBase64("QQ==")'*)
             start=$(echo "$2" | sed -n 's/.*for (var r=\([0-9]*\);.*/\1/p')
             cat "$(dirname "$0")/$start.json" ;;

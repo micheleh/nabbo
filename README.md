@@ -47,7 +47,8 @@ Nabbo reads every tab in order and appends supported clips without changing Copy
 
 ## Privacy and retention
 
-- **Passwords can be saved.** Nabbo masks likely secrets, including values marked concealed by password managers. Detection can miss ordinary-looking passwords. Hidden values are excluded from text search. Use the eye button for a temporary look or ⌘H to change how a clip is displayed permanently.
+- **Settings → Privacy → Allow saving passwords and confidential copies** starts off, including after upgrading. Nabbo skips the whole copy if any item is marked confidential or if it recognizes a password manager in front (Apple Passwords, 1Password, Bitwarden or KeePassXC). Turn this on to save those copies encrypted and masked by default. This affects future clipboard changes only. Existing clips, visibility choices and explicit CopyQ imports are unaffected.
+- **Other passwords can still be saved.** The frontmost app can change before Nabbo checks, and some apps and browser extensions don’t mark secrets. Nabbo masks likely secrets, but detection can miss them. Hidden values are excluded from text search. Use the eye button for a temporary look or ⌘H to change how a clip is displayed permanently.
 - **Pause Recording** from the menu bar or popup before copying something sensitive. Pausing survives a restart. You can still use existing clips and explicitly import from CopyQ. Resuming skips anything copied during the pause.
 - The default limit is 500. Pinned and tagged clips are exempt. Drag clips to reorder within each group. When the limit is reached, Nabbo removes unprotected clips from the bottom.
 - **Settings → Clear History** keeps pinned and tagged clips unless you explicitly include them. Clearing also discards pending undo history and leaves the system clipboard alone.

@@ -93,19 +93,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     private func start(firstLaunch: Bool, importAll: Bool) {
-        do {
+        library = Self.openLibrary {
             let folder = Store.defaultFolder
             let key = try KeychainKey.load(mayCreate: !Store.hasHistory(in: folder))
             let limit = UserDefaults.standard.object(forKey: "limit") as? Int ?? History.defaultLimit
-            library = try Library(store: Store(folder: folder, key: key), limit: limit)
-        } catch {
+            return try Library(store: Store(folder: folder, key: key), limit: limit)
+        } retry: { error in
             let alert = NSAlert()
             alert.messageText = "Nabbo can't open your saved clips"
-            alert.informativeText = "\(error.localizedDescription)\n\nNothing was changed or deleted. Open Nabbo again, and allow access to its key if your Mac asks."
+            alert.informativeText = "\(error.localizedDescription)\n\nYour saved history and attachments are untouched. Allow Keychain access if asked. If the history is damaged, keep the original files and restore a known good backup before retrying."
+            alert.addButton(withTitle: "Retry")
+            alert.addButton(withTitle: "Quit")
             NSApp.activate()
-            alert.runModal()
-            exit(1)
+            return alert.runModal() == .alertFirstButtonReturn
         }
+        guard library != nil else { NSApp.terminate(nil); return }
         UserDefaults.standard.set(true, forKey: "didStart")
         welcome?.orderOut(nil)
         welcome = nil
@@ -123,7 +125,38 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         else if firstLaunch { show() }
     }
 
-    public func applicationWillTerminate(_ notification: Notification) { library?.finish() }
+    // Only a fully loaded library may reach capture or the quit-time save.
+    static func openLibrary(_ open: () throws -> Library, retry: (Error) -> Bool) -> Library? {
+        while true {
+            do { return try open() }
+            catch { if !retry(error) { return nil } }
+        }
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Self.terminationReply(for: library) {
+            let alert = NSAlert()
+            alert.messageText = "Nabbo couldn’t save your changes"
+            alert.informativeText = "Check free space and write permissions, then retry. Quitting now will lose changes since the last successful save."
+            alert.addButton(withTitle: "Retry")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
+            NSApp.activate()
+            return alert.runModal()
+        }
+    }
+
+    static func terminationReply(for library: Library?, onFailure: () -> NSApplication.ModalResponse) -> NSApplication.TerminateReply {
+        guard let library else { return .terminateNow }
+        while !library.finish() {
+            switch onFailure() {
+            case .alertFirstButtonReturn: continue
+            case .alertThirdButtonReturn: return .terminateNow
+            default: return .terminateCancel
+            }
+        }
+        return .terminateNow
+    }
 
     /// Opening the app again, such as from Finder, shows the popup.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
